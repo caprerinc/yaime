@@ -125,6 +125,20 @@ Neural model weights are distributed separately from the Apache-2.0 source code:
 
 Text you type and convert with YAIME belongs to you; the project does not consider ordinary IME output to be subject to ShareAlike obligations (this states the project's position and is not legal advice).
 
+## How YAIME Differs from Existing IMEs
+
+There are already several excellent Japanese IMEs. Rather than trying to replace all of them, YAIME focuses on mixing Japanese, English, and developer/agent notation without mode switches on a pure-Rust, Apache-2.0 core with transparent network behavior.
+
+| Project | Where It Shines | YAIME's Approach |
+| --- | --- | --- |
+| [azooKey](https://azookey.com/) / [Zenzai](https://github.com/azooKey/AzooKeyKanaKanjiConverter) / [Nagamochi](https://huggingface.co/Miwa-Keita/nagamochi-v1-stage2) (`MIT`) | A pioneer of on-device neural Kana-to-Kanji conversion. Strong in expressive Japanese and personalization on macOS / iOS, with Live Conversion, RWKV-7 history-learning models (Nagamochi), AZIK, and LLM-assisted conversions. | Focuses on modeless JA/EN + developer-notation mixing in a single unified lattice, sharing one pure-Rust core across macOS and Windows with no C/C++ runtime dependency. |
+| [Meltype](https://meltype.moe/) (`GPL-3.0`) | Fully local, modeless JA/EN IME integrating Mozc and Zenzai across Windows, macOS, and Linux. Covers editor comment/string awareness, in-game chat support, and broad domain dictionaries such as medical and IT. | Also fully local, but built as a single pure-Rust core + YAIME-trained model + Apache-2.0 source with no separate Mozc engine or `llama.cpp` runtime, tuned for CLI and AI-agent workflows (Code-Safe terminals, typo pill with `Space` undo, 3-way spacing). |
+| [Mozc](https://github.com/google/mozc) / Google Japanese Input (`BSD-3-Clause`) | A battle-tested engine known for reliable conversion stability and broad lexical coverage. YAIME's bundled base lexicon is also built on Mozc `dictionary_oss`. | Layers SCOWLv2 English vocabulary, developer-notation tokenization, optional local neural conversion/reranking, and automatic CJK–Latin spacing on top of Mozc dictionary data. |
+| [SKK](https://github.com/skk-dev/ddskk) / [macSKK](https://github.com/mtgto/macSKK) / [AquaSKK](https://github.com/codefirst/aquaskk) / [CorvusSKK](https://github.com/nathancorvussolis/corvusskk) | A respected lineage offering fast, predictable input with explicit `Shift`-triggered conversion and zero unwanted conversions. | Aims to deliver bilingual mixing, code protection, and real-time conversion while keeping standard romaji typing habits unchanged. |
+| [Apple Japanese Input](https://support.apple.com/guide/japanese-input-method/welcome/mac) / Microsoft IME / [ATOK](https://www.atok.com/) | OS-native stability and Live Conversion on macOS, plus ATOK's decades of proofreading tools, specialist dictionaries, and conversion quality, remain hard to beat for general everyday and business writing. | Open-source under Apache-2.0 so behavior and network paths are fully auditable, prioritizing the small daily frictions of developers: mode toggling, mangled code or `/plan` syntax, and CJK–Latin spacing. |
+
+*These projects are actively developed and evolving. Please check each project's official site for the latest features and OS support.*
+
 ## Acknowledgments & Related Projects
 
 YAIME's design and direction were heavily inspired by [azooKey](https://azookey.com/) ([Zenzai](https://github.com/azooKey/AzooKeyKanaKanjiConverter) / [Nagamochi](https://huggingface.co/Miwa-Keita/nagamochi-v1-stage2)) for compact on-device neural Kana-to-Kanji conversion and [Meltype](https://meltype.moe/) for seamless Japanese/English typing. We are deeply grateful to their creators for building and sharing such inspiring work.
