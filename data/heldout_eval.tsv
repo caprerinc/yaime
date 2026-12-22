@@ -1,0 +1,107 @@
+# Non-gating multi-category evaluation benchmark (independent from data/eval_corpus.tsv)
+# Format: category<TAB>input<TAB>left_ctx<TAB>right_ctx<TAB>expected_top<TAB>notes
+daily	ohayougozaimasu			おはようございます	Morning greeting
+daily	kyouhaotenkigaiidesune			今日はお天気がいいですね	Natural polite weather comment
+daily	asagohanwotabeta			朝ご飯を食べた	Daily noun+verb
+daily	kaeriniyotteikimasu			帰りに寄って行きます	Verb compound
+daily	matarenrakusimasu			また連絡します	Follow-up phrase
+daily	osakiniotukaresamadesu			お先にお疲れ様です	Work polite phrase
+daily	sumimasengaosietekudasai			すみませんが教えてください	Polite request
+daily	douyatteyarundesuka?			どうやってやるんですか？	Question sentence
+daily	mouhitoikidesune			もう一息ですね	Particle final ne
+daily	korekaradekakemasu			これから出かけます	Going out
+business	okyakusamanosetumei			お客さまの説明	Wait or honorific noun
+business	owaridegomen			おわりでごめん	Casual apology
+business	gokakuninyorosikuonegaisimasu			ご確認よろしくお願いします	Business standard
+business	mitumorisyowookurimasu			見積書を送ります	Sales quote
+business	kaigisiryouwotenpusimasu			会議資料を添付します	Attachment
+business	syuugoujikanwohenkousuru			集合時間を変更する	Schedule update
+business	seikyuusyonohakkou			請求書の発行	Invoice
+business	honjitunokaiginikansya			本日の会議に感謝	Thanks
+business	keiyakusyonosyomei			契約書の署名	Contract signing
+business	gyoumurenrakudesu			業務連絡です	Notice
+homophone	kumo	空を見上げたら白い		雲	Contextual cue left
+homophone	kumo	森の奥で大きな		蜘蛛	Contextual cue
+homophone	siyou	API の		仕様	Dev topic left
+homophone	seisan	交通費を		精算	Finance topic left
+homophone	kousei	記事の		校正	Writing topic left
+homophone	idou	人事		異動	HR topic left
+homophone	siryou	古代の		史料	Academic topic left
+homophone	seido	LLM の		精度	Dev topic left
+homophone	hanagakirei			花が綺麗	BOS particle constraint
+homophone	kawanomizugatumetai			川の水が冷たい	BOS suffix constraint
+mixed_dev	dockerwoinsuto-rusuru			Docker をインストールする	Dev noun + katakana verb
+mixed_dev	rustnoreleasebirudo			Rust の release ビルド	Rust + English + katakana
+mixed_dev	typescriptdefunctionwokaku			TypeScript で function を書く	Mixed dev sentence
+mixed_dev	githubdePRwomaji			GitHub で PR をマージ	Proper + Upper + Katakana
+mixed_dev	sqlitewotsukattehozon			SQLite を使って保存	Database + verb
+mixed_dev	nexttsukattalp			Next 使った LP	Abbrev
+mixed_dev	karabinernokeymapwokaku			Karabiner の keymap を書く	Utility + keymap
+mixed_dev	claudeAPIwonagenokae			Claude API を投げ直す	LLM + API
+mixed_dev	postgresnonakanihozon			Postgres の中に保存	DB
+mixed_dev	terraformdeAWSkoutiku			Terraform で AWS 構築	Infra terms
+oov_dev	tanstacknostatewomirui			TanStack の state をみる	Unseen capitalized camel lib?
+oov_dev	htmxwokentousuru			htmx を検討する	Lowercase web lib
+oov_dev	zodnobaride-syon			Zod のバリデーション	3-letter proper lib
+oov_dev	weztermwotsukau			wezterm を使う	Unseen terminal
+oov_dev	ghosttynogazou			Ghostty の画像	Brand
+oov_dev	codexnoshijidashi			Codex の指示出し	Brand
+oov_dev	bunnoinsuto-rugahayai			Bun のインストールが早い	Runtime
+oov_dev	ollamadetamesu			Ollama で試す	Local LLM runner
+oov_dev	vitestdeunitest			Vitest で unitest	Testing lib
+oov_dev	honoRouterwokaku			honoRouter を書く	camelCase
+symbols	const value = 42;			const value = 42;	JS const statement
+symbols	let count = 0;			let count = 0;	JS let statement
+symbols	x += 10			x += 10	Compound assignment
+symbols	flag && ready			flag && ready	Logical AND
+symbols	logger.info(msg)			logger.info(msg)	Method call
+symbols	cargo-nextest run --all			cargo-nextest run --all	Kebab CLI command
+symbols	ssh -i ~/.ssh/id_ed25519 host			ssh -i ~/.ssh/id_ed25519 host	SSH command
+symbols	~/.config/nvim/init.luawomiru			~/.config/nvim/init.lua を見る	Path + JA verb
+symbols	README.mdwokakunin			README.md を確認	Doc filename + JA
+symbols	Cargo.tomlwohensyuu			Cargo.toml を編集	Manifest filename + JA
+symbols	user.name@example.orgnirenkaku			user.name@example.org に連絡	Email + JA
+symbols	C++dekosokudo			C++ で高速度	C++ + JA
+symbols	v2.1.0wokoukai			v2.1.0 を公開	Version + JA
+symbols	192.168.1.1niaccess			192.168.1.1 に access	IP + JA
+symbols	Go/Rustnohikaku			Go/Rust の比較	Slash comparison + JA
+symbols	A/Bhikaku			A/B 比較	A/B + JA
+symbols	12:45nikaisyutujou			12:45 に会場	Time + JA
+symbols	sorosorokana...			そろそろかな…	Ellipsis
+symbols	@example_botnimention			@example_bot に mention	Handle mention
+symbols	http://localhost:8787/healthwokakunin			http://localhost:8787/health を確認	Local URL + JA
+en_phrase	good morning			good morning	Basic greeting
+en_phrase	how are you today?			how are you today?	Question
+en_phrase	please check this file.			please check this file.	Sentence with period
+en_phrase	yes, it works!			yes, it works!	Comma + exclamation
+en_phrase	let us see what happens			let us see what happens	Short function words
+en_phrase	it is fine now			it is fine now	Short words
+en_phrase	don't forget to save			don't forget to save	Contraction
+en_phrase	cargo clippy --all-targets			cargo clippy --all-targets	CLI command
+en_phrase	git status -sb			git status -sb	CLI command
+en_phrase	npm run build			npm run build	Dev script
+numbers	2026nen12gatu17niti			2026 年 12 月 17 日	Date formatting
+numbers	5fun30byoudekanryou			5 分 30 秒で完了	Duration + JA
+numbers	3ninnoenjinia			3 人のエンジニア	People counter
+numbers	500mbsaizu			500mb サイズ	Unit + JA
+numbers	80msinai			80ms 以内	Latency unit
+suffix	Slackgane			Slack がね	Final particle ne after EN
+suffix	Rustdesu			Rust です	Copula after EN
+suffix	GitHubnai			GitHub 内	Productive suffix uchi
+suffix	Macmuke			Mac 向け	Productive suffix muke
+suffix	APImonozoku			API も覗く	Particle mo
+suffix	koreyone			これよね	Sentence-final compound yone
+suffix	sorehaikitaiyone			それは行きたいよね	Clause + yone
+suffix	tanakasannioudann			田中さんに相談	Double-n before ni
+suffix	yamadasanniotodoke			山田さんにお届け	Double-n before ni
+suffix	5funnimaniatta			5 分に間に合った	Double-n before ni
+katakana	puropozisyonnwomiru			プロポジションをみる	Katakana fallback
+katakana	sukaiburu-nosora			スカイブルーの空	Long chōonpu compound
+katakana	riida-sippuwohakki			リーダーシップを発揮	Katakana word
+katakana	de-tabe-sunohozon			データベースの保存	Double chōonpu
+katakana	sa-ba-nosetei			サーバーの設定	Double chōonpu
+katakana	ko-dinguwotuzukeru			コーディングを続ける	Chōonpu + verb
+katakana	mi-tingunosukejuru			ミーティングのスケジュール	Kunrei ti -> tei
+katakana	konfi-guresyon			コンフィグレーション	Loanword fallback
+katakana	rihuretto-			リフレットー	Fallback
+katakana	purosesunoappude-to			プロセスのアップデート	Double katakana + chōonpu

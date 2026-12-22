@@ -1,0 +1,4 @@
+CFBundleName = "YAIME";
+CFBundleDisplayName = "YAIME";
+"dev.yaime.inputmethod.YAIME.Japanese" = "YAIME（日英自動）";
+"dev.yaime.inputmethod.YAIME.Roman" = "YAIME（英数）";

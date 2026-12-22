@@ -1,0 +1,15 @@
+[package]
+name = "yaime-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "C ABI bindings for YAIME engine and isolated per-client sessions"
+
+[lib]
+name = "yaime_ffi"
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+yaime-core.workspace = true
+yaime-dict.workspace = true
+yaime-spacing.workspace = true

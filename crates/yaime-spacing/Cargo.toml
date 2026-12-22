@@ -1,0 +1,8 @@
+[package]
+name = "yaime-spacing"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Surrounding-context aware CJK-Latin automatic spacing for YAIME"
+
+[dependencies]

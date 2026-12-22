@@ -1,0 +1,28 @@
+[workspace]
+members = [
+    "crates/yaime-dict",
+    "crates/yaime-spacing",
+    "crates/yaime-lattice",
+    "crates/yaime-reranker",
+    "crates/yaime-core",
+    "crates/yaime-ffi",
+    "crates/yaime-cli",
+]
+resolver = "2"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+repository = "https://github.com/caprerinc/yaime"
+homepage = "https://yaime.caprer.co.jp"
+
+[workspace.dependencies]
+memmap2 = "0.9"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+yaime-dict = { path = "crates/yaime-dict" }
+yaime-spacing = { path = "crates/yaime-spacing" }
+yaime-lattice = { path = "crates/yaime-lattice" }
+yaime-reranker = { path = "crates/yaime-reranker" }
+yaime-core = { path = "crates/yaime-core" }

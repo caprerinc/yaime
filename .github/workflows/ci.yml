@@ -1,0 +1,163 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  MACOSX_DEPLOYMENT_TARGET: "14.0"
+
+jobs:
+  macos-build-and-test:
+    name: macOS Build & Test (Rust + Swift + Bench)
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .node-version
+
+      - name: Configure and verify toolchain
+        run: |
+          unset MISE_SHELL __MISE_DIFF __MISE_SESSION __MISE_ORIG_PATH || true
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          echo "/opt/homebrew/bin" >> "$GITHUB_PATH"
+          export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+          rustc --version
+          cargo --version
+          cargo clippy --version
+          /usr/bin/swiftc --version
+
+      - name: Validate Info.plist
+        run: |
+          /usr/bin/plutil -lint macos/Resources/Info.plist
+
+      - name: Rust Clippy
+        run: |
+          unset MISE_SHELL __MISE_DIFF __MISE_SESSION __MISE_ORIG_PATH || true
+          export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+          cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Rust Unit Tests
+        run: |
+          unset MISE_SHELL __MISE_DIFF __MISE_SESSION __MISE_ORIG_PATH || true
+          export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+          cargo test --workspace
+
+      - name: Build Dictionaries, App Bundle & Corpus Benchmark
+        env:
+          YAIME_DICT_MANIFEST_URL: https://yaime.caprer.co.jp/v1/dict/manifest.json
+          YAIME_DICT_PUBLIC_KEY: ${{ vars.YAIME_DICT_PUBLIC_KEY }}
+        run: |
+          NODE_BIN="$(dirname "$(command -v node)")"
+          unset MISE_SHELL __MISE_DIFF __MISE_SESSION __MISE_ORIG_PATH || true
+          export PATH="$NODE_BIN:$HOME/.cargo/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+          make dicts
+          make bundle
+          make bench
+          make eval
+          cargo build --release -p yaime-cli
+          node scripts/validate-packs.mjs --packs-dir packs --verify-cli ./target/release/yaime-cli --dict build/yaime.dict --corpus data/eval_corpus.tsv --corpus data/heldout_eval.tsv
+          node --test scripts/sign-app-manifest.test.mjs
+          python3 training/neural_converter/test_pipeline.py
+          python3 -m unittest training/neural_converter/test_v8_pipeline.py training/neural_converter/test_tier3_corpus.py
+          /usr/bin/codesign --verify --deep --strict build/YAIME.app
+          /usr/bin/plutil -lint build/YAIME.app/Contents/Info.plist
+          if [ -n "${YAIME_DICT_PUBLIC_KEY:-}" ]; then
+            pub_key=$(/usr/libexec/PlistBuddy -c "Print :YAIMEDictPublicKey" build/YAIME.app/Contents/Info.plist)
+            test -n "$pub_key"
+          fi
+          base_ver=$(/usr/libexec/PlistBuddy -c "Print :YAIMEBundledBaseDictVersion" build/YAIME.app/Contents/Info.plist)
+          expected_base_ver=$(tr -d '[:space:]' < data/base_dict_version.txt)
+          test -n "$base_ver" && test "$base_ver" = "$expected_base_ver"
+          test -s build/YAIME.app/Contents/Resources/YAIMEIcon.pdf
+
+      - name: Cleanup build outputs
+        if: always()
+        run: rm -rf build
+
+  windows-check:
+    name: Windows TSF & Settings Check
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Ensure Rust Target, Clippy & NSIS
+        shell: pwsh
+        run: |
+          rustup component add clippy
+          rustup target add x86_64-pc-windows-msvc
+          $nsisBin = "C:\Program Files (x86)\NSIS"
+          if (-not (Test-Path (Join-Path $nsisBin "makensis.exe"))) {
+            choco install nsis -y
+          }
+          Add-Content -Path $env:GITHUB_PATH -Value $nsisBin
+
+      - name: Test & Clippy Windows Workspace
+        shell: pwsh
+        working-directory: windows
+        run: |
+          cargo test --workspace --locked
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Build Windows Release, NSIS Installer, PE Import Gate & UTF-16LE Check
+        shell: pwsh
+        run: |
+          $miniDict = Join-Path $env:GITHUB_WORKSPACE "build\yaime.dict"
+          $env:YAIME_WRITE_MINI_DICT = $miniDict
+          Push-Location windows
+          try {
+            cargo test --locked -p yaime-win-kit tests::test_emit_mini_dict_for_ci -- --exact
+            if ($LASTEXITCODE -ne 0) { throw "mini dict generation failed" }
+          } finally {
+            Remove-Item Env:YAIME_WRITE_MINI_DICT -ErrorAction SilentlyContinue
+            Pop-Location
+          }
+          if (-not (Test-Path $miniDict)) { throw "mini dict file was not created at $miniDict" }
+          pwsh -File windows/scripts/build-windows.ps1 `
+            -OutDir "$env:RUNNER_TEMP\yaime-win-ci" `
+            -Version "0.7.0" `
+            -BuildNumber "1" `
+            -DictPath $miniDict
+
+      - name: Real-DLL COM/TSF Smoke & Poisoned-Pointer Harness
+        shell: pwsh
+        working-directory: windows
+        run: |
+          $env:YAIME_TSF_DLL_PATH = Join-Path $env:GITHUB_WORKSPACE "windows\target\x86_64-pc-windows-msvc\release\yaime_tsf.dll"
+          cargo test --locked -p yaime-tsf --test com_tsf_smoke -- --nocapture
+
+      - name: Silent Install, Locked /UPDATE & Uninstall Verification
+        shell: pwsh
+        run: |
+          pwsh -File windows/scripts/verify-windows-install.ps1 `
+            -InstallerPath "$env:RUNNER_TEMP\yaime-win-ci\YAIME-0.7.0-x64-setup.exe" `
+            -Version "0.7.0" `
+            -WinRoot "$env:GITHUB_WORKSPACE\windows"
+
+      - name: Cleanup Windows CI Artifacts
+        if: always()
+        shell: pwsh
+        run: Remove-Item -Recurse -Force "$env:RUNNER_TEMP\yaime-win-ci", "build" -ErrorAction SilentlyContinue

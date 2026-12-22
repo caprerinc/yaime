@@ -1,0 +1,93 @@
+YAIME (Yet Another IME)
+Copyright 2026 Caprer Inc.
+
+This product includes software and data developed by Caprer Inc.
+(https://github.com/caprerinc/yaime, https://yaime.caprer.co.jp).
+
+========================================================================
+Third-Party Components & Attribution Notices
+========================================================================
+
+Full license texts and verbatim notices are distributed in
+THIRD_PARTY_LICENSES.md.
+
+1. Dictionaries & Lexical Data
+   - Google Mozc Open-Source Dictionary (dictionary_oss)
+     Copyright 2010-2026 Google Inc. — BSD-3-Clause
+     https://github.com/google/mozc
+   - IPAdic (mecab-ipadic-2.7.0-20070801, included via Mozc dictionary_oss)
+     Copyright 2000-2003 Nara Institute of Science and Technology (NAIST)
+     and ICOT Free Software
+   - Okinawa Dictionary (included via Mozc dictionary_oss)
+     Public Domain
+   - SCOWL / English Speller Database (ESDB)
+     Kevin Atkinson / Alan Beale — permissive license (see THIRD_PARTY_LICENSES.md)
+
+2. Neural Context Reranker & GGUF Format
+   - KazumaNaka/nazuna (nazuna-xsmall) — Apache-2.0
+     https://huggingface.co/KazumaNaka/nazuna
+     See THIRD_PARTY_LICENSES.md for the verbatim upstream NOTICE.
+   - ggml / llama.cpp — MIT
+     Clean-room pure-Rust parser and quantization block layouts in
+     crates/yaime-reranker follow the public GGUF and K-quant specification.
+
+3. Neural Kana-to-Kanji Training Datasets & NLP Tooling
+   a. Permissive Datasets & Tooling
+      - HuggingFaceFW/fineweb-2 (jpn_Jpan) — ODC-By 1.0
+        Contains information from a database made available under the
+        Open Data Commons Attribution License (ODC-By) v1.0.
+        https://huggingface.co/datasets/HuggingFaceFW/fineweb-2
+        https://opendatacommons.org/licenses/by/1-0/
+        Based on Common Crawl data. Wikimedia/Wikipedia domains are always
+        excluded from FineWeb-2 prior to training.
+      - epfml/FineWeb2-HQ (jpn_Jpan) — ODC-By 1.0
+        Contains information from a database made available under the
+        Open Data Commons Attribution License (ODC-By) v1.0.
+        https://huggingface.co/datasets/epfml/FineWeb2-HQ
+        https://opendatacommons.org/licenses/by/1-0/
+        Based on Common Crawl data.
+      - hotchpotch/fineweb-2-edu-japanese — ODC-By 1.0
+        Contains information from a database made available under the
+        Open Data Commons Attribution License (ODC-By) v1.0.
+        https://huggingface.co/datasets/hotchpotch/fineweb-2-edu-japanese
+        https://opendatacommons.org/licenses/by/1-0/
+        Based on Common Crawl data.
+      - nlp-waseda/e_gov (modern Japanese statutes) — CC BY 4.0
+        Source: e-Gov Law Search (Digital Agency of Japan, PDL1.0 compatible).
+        https://huggingface.co/datasets/nlp-waseda/e_gov
+        https://creativecommons.org/licenses/by/4.0/
+      - globis-university/aozorabunko-clean — CC BY 4.0
+        Derived from Aozora Bunko (public domain works); filtered strictly
+        to modern orthography (新字新仮名) entries only.
+        https://huggingface.co/datasets/globis-university/aozorabunko-clean
+        https://creativecommons.org/licenses/by/4.0/
+      - SudachiPy / SudachiDict (Works Applications Co., Ltd.) — Apache-2.0
+        (training-time morphological analysis tool; not bundled in binaries)
+      - SentencePiece (Google LLC) — Apache-2.0
+
+   b. CC BY-SA 4.0 Model Track (Separate from Apache-2.0 Source Code)
+      - Japanese Wikipedia (wikimedia/wikipedia, 20231101.ja dump, 2023-11-01)
+        © Wikipedia contributors — CC BY-SA 4.0
+        https://ja.wikipedia.org/
+        https://creativecommons.org/licenses/by-sa/4.0/
+      - MDN Web Docs Japanese (mdn/translated-content, files/ja)
+        © Mozilla Contributors — CC BY-SA 2.5 (adapted under CC BY-SA 4.0 per
+        Section 4(b); code samples are CC0).
+        https://github.com/mdn/translated-content
+        https://creativecommons.org/licenses/by-sa/4.0/
+        Used only for explicitly tagged CC-BY-SA-4.0 model weights (and their
+        embedded tokenizers), shipped with models/ATTRIBUTION.md and
+        models/LICENSE-CC-BY-SA-4.0.txt. Core engine source code, base
+        dictionaries, and community packs remain under their permissive
+        licenses and do not include Wikipedia or MDN text.
+
+4. Prior-Art & Ecosystem Acknowledgments
+   YAIME is an independent clean-room implementation written in Rust, Swift,
+   and Win32/TSF. It is not affiliated with, endorsed by, or derived from
+   proprietary source code or weights of the projects below, and respectfully
+   acknowledges their pioneering work in Japanese and bilingual input methods:
+   - azooKey / Zenzai (Miwa-Keita/zenz)
+   - Google Japanese Input / Mozc
+   - SKK / macSKK / AquaSKK / CorvusSKK
+   - ATOK (JustSystems)
+   - Apple Japanese Input

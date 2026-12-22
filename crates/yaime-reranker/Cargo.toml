@@ -1,0 +1,9 @@
+[package]
+name = "yaime-reranker"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Pure-Rust GGUF transformer neural context reranker for YAIME (LlamaForCausalLM / Unigram)"
+
+[dependencies]
+memmap2.workspace = true

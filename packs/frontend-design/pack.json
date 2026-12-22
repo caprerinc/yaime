@@ -1,0 +1,33 @@
+{
+  "schema_version": 1,
+  "slug": "frontend-design",
+  "title": "フロントエンド・UI設計",
+  "title_en": "Frontend & UI Design",
+  "category": "design",
+  "description": "Web標準・WCAG・デザインシステム・CSS 新機能の用語をモード切替なしで変換候補へ追加します。",
+  "license": "CC0-1.0",
+  "maintainers": ["caprerinc"],
+  "version": "2026.12.17-1",
+  "ja": [
+    { "reading": "でざいんとーくん", "surface": "デザイントークン", "source_note": "UI system tokens" },
+    { "reading": "あくせしびりてぃ", "surface": "アクセシビリティ", "source_note": "WCAG conformance" },
+    { "reading": "ふぉーかすりんぐ", "surface": "フォーカスリング", "source_note": "keyboard focus UI" },
+    { "reading": "てきすとおーとすぺーす", "surface": "text-autospace", "source_note": "CSS CJK-Latin spacing" },
+    { "reading": "しーえすぴーへっだー", "surface": "CSPヘッダー", "source_note": "Content-Security-Policy header" },
+    { "reading": "れすぽんしぶたいおう", "surface": "レスポンシブ対応", "source_note": "multi-viewport layout" },
+    { "reading": "ひょうじちえん", "surface": "表示遅延", "source_note": "rendering perf" },
+    { "reading": "れいあうとしふと", "surface": "レイアウトシフト", "source_note": "CLS optimization" },
+    { "reading": "おーじーぴーかーど", "surface": "OGPカード", "source_note": "social card asset" },
+    { "reading": "わおうかんすぺーす", "surface": "和欧間スペース", "source_note": "JLReq typography" },
+    { "reading": "こんぽーねんと", "surface": "コンポーネント", "source_note": "UI building block" },
+    { "reading": "たいぽぐらふぃ", "surface": "タイポグラフィ", "source_note": "font scale design" }
+  ],
+  "en": [
+    { "key": "autospace", "surface": "text-autospace", "source_note": "CSS CJK-Latin spacing" },
+    { "key": "wcag", "surface": "WCAG", "source_note": "accessibility standard" },
+    { "key": "clsx", "surface": "clsx", "source_note": "className utility" },
+    { "key": "core-web-vitals", "surface": "Core Web Vitals", "source_note": "web perf metrics" },
+    { "key": "liquid-glass", "surface": "Liquid Glass", "source_note": "macOS Tahoe UI material" },
+    { "key": "focus-visible", "surface": "focus-visible", "source_note": "CSS focus pseudo-class" }
+  ]
+}

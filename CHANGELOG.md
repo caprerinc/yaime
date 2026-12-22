@@ -1,0 +1,66 @@
+# Changelog
+
+All notable changes to YAIME are documented in this file.
+
+The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.7.0] - 2026-12-23
+
+### Added
+- **Initial Apache-2.0 Open-Source Release**: Aligned source code licensing under Apache-2.0 with full `NOTICE`, `THIRD_PARTY_LICENSES.md`, `CONTRIBUTING.md`, `SECURITY.md`, and separate neural weight attribution (`models/ATTRIBUTION.md`, `models/LICENSE-CC-BY-SA-4.0.txt`).
+- **Pure-Rust Neural Converter & Reranker Enhancements**: Added Stage 0 SIMD/KV-trie acceleration (512 trie slots), short-reading fusion boost, `nn` alternate-reading candidate admission, reachability diagnostics (`diagnose-reachability`), opt-in Pass-2 pool-reachability (`--pass2-max-cands`, `p1`-agreement tie-breaking and bucket cap), and runtime `<Y_HIST>` history conditioning.
+- **Clean-Room Training Pipeline & Corpus Loaders**: Added `FineWeb2-HQ`, `FineWeb2-Edu Japanese`, `e-Gov`, and `MDN Web Docs Japanese` loaders alongside FineWeb-2, Aozora Bunko (`新字新仮名`), and Japanese Wikipedia (`CC-BY-SA-4.0` track), plus `<Y_HIST>` tokenization, `large16` zero-init expansion, Stage 3 MWER alignment, and dataset attribution guards.
+- **Opt-In Local Ghost Autosuggest**: Floating-chip phrase suggestion learned strictly from local committed history (default OFF; never injects unconfirmed text into app marked text).
+- **Safe macOS IMK Wrapper & v2 Signed Updates**: Objective-C exception isolation, range clamping, zero-text diagnostics builder, dedicated Ed25519 v2 app-update signing, and `converter_v2` OTA model slot.
+- **Windows 4-Layer Prevention & CI**: Real-DLL COM/TSF smoke harness (`com_tsf_smoke.rs`), silent install / locked `/UPDATE` / uninstall verifier (`verify-windows-install.ps1`), PE32+ static CRT import gate, UTF-16LE installer string check, and zero-text panic diagnostics.
+
+### Fixed
+- **macOS `Shift+Arrow` Clause Resize & Highlight**: Fixed clause boundary resizing, initial clause focus, and IMK clause highlight behavior.
+- **Lattice UTF-8 Safety & Loanword Handling**: Prevented UTF-8 slice panics and loanword katakana fallback swallowing.
+- **Windows NSIS Mojibake & TSF Crashes**: Added UTF-8 BOM + `/INPUTCHARSET UTF8` to NSIS builds, switched to static CRT (`+crt-static`), fixed `IEnumTfDisplayAttributeInfo::Next` / `S_FALSE` HRESULT handling, eliminated lock-inversion deadlocks in `apply_engine_response`, and fixed `DllCanUnloadNow` / `HINSTANCE` handling.
+- **Release & CI Hygiene**: Resolved `clippy` lints across root and Windows workspaces and handled Windows drive letters in app-update manifest signing.
+
+## [0.6.0] - 2026-12-18
+
+### Added
+- Backward-compatible OTA converter model channel, updated UI labels, and release preparation.
+
+## [0.5.0] - 2026-12-17
+
+### Added
+- Integrated community dictionary pack validation into macOS CI builds.
+
+## [0.4.0] - 2026-12-17
+
+### Added
+- Agent notation recognition rules, overlay dictionary hardening, typo correction badge, local lite profile, and expanded evaluation probes.
+
+## [0.3.3] - 2026-12-17
+
+### Fixed
+- Checked `com.apple.inputsources` during upgrades and enabled automatic Developer ID signing detection on macOS.
+
+## [0.3.2] - 2026-12-17
+
+### Fixed
+- Hyphenated English connectors, stray katakana guards, and table suffix (`表`) conversion.
+
+## [0.3.1] - 2026-12-17
+
+### Added
+- Round 3 YAIME app icons and zero-logout Homebrew upgrade registration fix.
+
+## [0.3.0] - 2026-12-17
+
+### Fixed
+- Release builds verify and fetch the base dictionary from the Ed25519-signed manifest instead of ephemeral CI artifacts.
+
+## [0.2.0] - 2026-12-17
+
+### Added
+- GUI dictionary/learning editor, OTA dictionary update client, and improved person-name candidate ranking.
+
+## [0.1.0] - 2026-12-16
+
+### Added
+- Initial YAIME macOS/Windows unified bilingual Japanese-English IME engine, dictionary compiler, OTA dictionary update verification, and CI/CD pipelines.

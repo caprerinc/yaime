@@ -1,0 +1,51 @@
+# category	input	left_ctx	right_ctx	expected_top	notes
+# cs_cli (15 cases): CLI commands in terminal must remain literal ASCII
+cs_cli	cd ..			cd ..	CLI directory navigation
+cs_cli	gh pr list			gh pr list	GitHub CLI list PRs
+cs_cli	git log --oneline			git log --oneline	Git log with long flag
+cs_cli	git checkout -b fix/foo			git checkout -b fix/foo	Git checkout branch with slash path
+cs_cli	chown -R www-data .			chown -R www-data .	Recursive chown with hyphenated user
+cs_cli	chmod +x deploy.sh			chmod +x deploy.sh	Chmod +x on shell script
+cs_cli	docker compose up -d			docker compose up -d	Docker compose detached
+cs_cli	cargo test --workspace			cargo test --workspace	Cargo workspace test
+cs_cli	rg -n foo src/			rg -n foo src/	Ripgrep with trailing slash directory
+cs_cli	sudo systemctl status nginx			sudo systemctl status nginx	Systemd service status
+cs_cli	make install			make install	Make install target
+cs_cli	ls -la			ls -la	List files with flags
+cs_cli	mv a b			mv a b	Move single-letter filenames
+cs_cli	rm -rf dist			rm -rf dist	Remove dist directory
+cs_cli	uv run pytest			uv run pytest	Python uv pytest runner
+# cs_code (12 cases): Code lines & identifiers in editor/terminal must remain literal ASCII
+cs_code	const x = 1			const x = 1	JS/TS const declaration
+cs_code	let mut items = vec![]			let mut items = vec![]	Rust mutable vector initialization
+cs_code	fn main()			fn main()	Rust main function signature
+cs_code	return ok	/* ok */ 		return ok	Return statement after closed block comment
+cs_code	for i in items			for i in items	For loop over items
+cs_code	if err != nil			if err != nil	Go nil error check
+cs_code	import React from 'react'			import React from 'react'	ES module import
+cs_code	select * from users			select * from users	SQL select query
+cs_code	async fn run()			async fn run()	Rust async function signature
+cs_code	struct Config	#[derive(Debug)] 		struct Config	Rust struct after derive attribute
+cs_code	endif			endif	Preprocessor or template endif
+cs_code	uikit			uikit	UIKit lowercase identifier
+# cs_comment_ja (6 cases): Japanese inside code comments must convert normally
+cs_comment_ja	konokansuuhakousokudesu	// 		この関数は高速です	Line comment Japanese conversion
+cs_comment_ja	tesutowotsuikasuru	# 		テストを追加する	Python/Shell hash comment conversion
+cs_comment_ja	hensuuwoshokikasuru	/* 		変数を初期化する	Block comment Japanese conversion
+cs_comment_ja	zenkenwoshutokusuru	SELECT * FROM users -- 		全件を取得する	SQL dash comment conversion
+cs_comment_ja	kokowohensyuu	<!-- 	 -->	ここを編集	HTML comment conversion
+cs_comment_ja	hikisuuwokenshousuru	/// 		引数を検証する	Rust doc comment conversion
+# cs_string_ja (6 cases): Japanese inside string literals must convert normally
+cs_string_ja	era-gahasseisimasita	const msg = "	"	エラーが発生しました	Double-quoted string Japanese
+cs_string_ja	hozonkanryou	msg = '	'	保存完了	Single-quoted string Japanese
+cs_string_ja	kensakukekka	const s = `	`	検索結果	Backtick template literal Japanese
+cs_string_ja	setumeiwokaku	"""	"""	説明を書く	Triple-quoted docstring Japanese
+cs_string_ja	seikou	let s = "\"hello\" 	"	成功	String after escaped quotes
+cs_string_ja	seijoudesu	println!("結果: 	");	正常です	String after existing CJK text
+# cs_terminal_prompt_ja (6 cases): Intentional Japanese prompts in terminal AI agents must convert
+cs_terminal_prompt_ja	claudecodede/planwotsukau			Claude Code で /plan を使う	Agent brand + slash command + JA
+cs_terminal_prompt_ja	Claude Codede@src/main.rswoyonde			Claude Code で @src/main.rs を読んで	Spaced brand + @path + JA
+cs_terminal_prompt_ja	Cursorde$skillwotsukau			Cursor で $skill を使う	Brand + $skill + JA
+cs_terminal_prompt_ja	konobaguwonaosite			このバグを直して	Continuous JA bug-fix prompt
+cs_terminal_prompt_ja	tesutowojikkousite			テストを実行して	Continuous JA test prompt
+cs_terminal_prompt_ja	nihongowonyuuryokusuru			日本語を入力する	Continuous JA input prompt

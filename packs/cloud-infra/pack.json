@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "slug": "cloud-infra",
+  "title": "クラウド・インフラ",
+  "title_en": "Cloud & Infrastructure",
+  "category": "infrastructure",
+  "description": "Cloudflare Workers / D1 / R2 / Durable Objects・コンテナ・FinOps 関連の専門用語を安全に補完します。",
+  "license": "CC0-1.0",
+  "maintainers": ["caprerinc"],
+  "version": "2026.12.17-1",
+  "ja": [
+    { "reading": "ぎっとおぷす", "surface": "GitOps", "source_note": "declarative infra delivery" },
+    { "reading": "でゅらぶるおぶじぇくと", "surface": "Durable Object", "source_note": "edge stateful runtime" },
+    { "reading": "えっじわーかー", "surface": "エッジワーカー", "source_note": "edge serverless runtime" },
+    { "reading": "ばけっとせってい", "surface": "バケット設定", "source_note": "object storage ops" },
+    { "reading": "あーるつーばけっと", "surface": "R2バケット", "source_note": "object storage" },
+    { "reading": "でぃーわんでーたべーす", "surface": "D1データベース", "source_note": "SQLite at edge" },
+    { "reading": "ふぇいるくろーず", "surface": "フェイルクローズ", "source_note": "security posture" },
+    { "reading": "ぜろとらすと", "surface": "ゼロトラスト", "source_note": "security model" },
+    { "reading": "おぶざーばびりてぃ", "surface": "オブザーバビリティ", "source_note": "observability SRE" },
+    { "reading": "あーるつーすとれーじ", "surface": "R2ストレージ", "source_note": "Cloudflare R2 object storage" },
+    { "reading": "ふぃんおぷす", "surface": "FinOps", "source_note": "cloud cost management" },
+    { "reading": "ぽっどすけーりんぐ", "surface": "Podスケーリング", "source_note": "Kubernetes scaling" }
+  ],
+  "en": [
+    { "key": "argocd", "surface": "ArgoCD", "source_note": "GitOps controller" },
+    { "key": "clickhouse", "surface": "ClickHouse", "source_note": "columnar analytics DB" },
+    { "key": "opentelemetry", "surface": "OpenTelemetry", "source_note": "observability standard" },
+    { "key": "durable-objects", "surface": "Durable Objects", "source_note": "edge coordination state" },
+    { "key": "finops", "surface": "FinOps", "source_note": "cloud cost ops" },
+    { "key": "runbook", "surface": "Runbook", "source_note": "SRE operational doc" },
+    { "key": "zerotrust", "surface": "Zero Trust", "source_note": "network security" },
+    { "key": "hyperdrive", "surface": "Hyperdrive", "source_note": "DB connection accelerator" }
+  ]
+}

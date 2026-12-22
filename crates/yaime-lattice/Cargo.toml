@@ -1,0 +1,10 @@
+[package]
+name = "yaime-lattice"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Unified bilingual Japanese-English lattice converter and A* N-best decoder for YAIME"
+
+[dependencies]
+yaime-dict.workspace = true
+yaime-spacing.workspace = true

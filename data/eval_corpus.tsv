@@ -1,0 +1,68 @@
+# category	input	left_ctx	right_ctx	expected_top	notes
+ja_basic	nihongo			日本語	Must not be caught by ng cluster
+ja_basic	henkan			変換	Must not be caught by nk cluster
+ja_basic	mondai			問題	Must not be caught by nd cluster
+ja_basic	hontou			本当	Must not be caught by nt cluster
+ja_basic	kantan			簡単	Must not be caught by nt cluster
+ja_basic	kore			これ	Must not turn into 個れ
+ja_basic	neko			猫	Must not turn into ね個
+ja_basic	kaimono			買い物	Must not turn into 回もの
+ja_basic	hon.			本。	Trailing n before period
+ja_basic	matcha			抹茶	tch geminate sokuon
+ja_basic	kyouhaamegafutteimasu			今日は雨が降っています	Multi-clause sentence
+ja_basic	ashitanokaigishiryouwosakuseishita			明日の会議資料を作成した	Long compound sentence
+ja_basic	shinkansen			新幹線	Multi n+k cluster
+ja_basic	kankei			関係	n+k cluster
+ja_basic	genki			元気	n+k cluster
+ja_basic	dondon			どんどん	Repeated nd+trailing n
+mixed	kyouhagithubdekensaku			今日は GitHub で検索	Inline lowercase dev term
+mixed	GitHubdekensaku			GitHub で検索	Upper-initial dev term + JA
+mixed	kyouhaPRwo3kenreviewshita			今日は PR を 3 件 review した	Multi-switch JA/EN/Num
+mixed	Reactnohookswotsukau			React の hooks を使う	Proper EN + JA + common EN
+mixed	100msdeoutousuru			100ms で応答する	Number+unit + JA
+mixed	[GitHub]wotsukau.			「GitHub」を使う。	No space around fullwidth brackets
+mixed	dockernoconfigwokakunin			Docker の config を確認	Multiple EN words in JA sentence
+en_phrase	hello world			hello world	Space continues English phrase
+en_phrase	git commit -m			git commit -m	CLI command with flags
+en_phrase	make install			make install	JA-collision word in EN phrase
+en_phrase	./src/main.rs			./src/main.rs	Relative POSIX path
+en_phrase	useState			useState	camelCase identifier
+en_phrase	https://example.com/foo			https://example.com/foo	URL preservation
+en_phrase	snake_case_name			snake_case_name	snake_case identifier
+ja_en_collision	maketa			負けた	Japanese verb beats make
+ja_en_collision	make install			make install	English phrase beats Japanese
+ja_en_collision	kuro			黒	Japanese word
+ja_en_collision	sore			それ	Japanese pronoun
+ja_en_collision	kore			これ	Japanese pronoun
+typo	kyuohagithbudekensaku			今日は GitHub で検索	Layer 1 + Layer 2 combined
+typo	typscriptdekaku			TypeScript で書く	Embedded EN typo
+typo	dcokerdekidou			Docker で起動	Embedded EN typo
+typo	fuinki			雰囲気	Layer 3 kana misreading
+typo	shumire-shon			シミュレーション	Layer 3 loanword misreading
+typo	knesaku			検索	Layer 1 transposition
+typo	yorosihku			よろしく	Layer 1 transposition
+typo	henakn			変換	Layer 1 transposition
+typo	arigatuo			ありがとう	Layer 1 transposition
+typo	sukoshidutu			少しずつ	Layer 3 orthography rule
+spacing_boundary	GitHub	今日は	で検索	 GitHub 	Left & right CJK context
+spacing_boundary	GitHub	「	」	GitHub	Fullwidth brackets suppress space
+spacing_boundary	kyouha			今日は	Clean start/end
+spacing_boundary	3ken	合計		 3 件	Left CJK + digit+counter
+ja_en_collision	amegafurunode			雨が降るので	node must not hijack ので
+mixed	pythonnokoubun			Python の構文	n+n boundary after Python
+mixed	swiftdekaku			Swift で書く	Consonant boundary after Swift
+mixed	rustdejissou			Rust で実装	Consonant boundary after Rust
+mixed	nextjsdetsukuru			Next.js で作る	Proper formatting Next.js
+mixed	postgresqlde			PostgreSQL で	Proper formatting PostgreSQL
+typo	kkkensaku			検索	Triple consonant key-bounce collapse
+ja_basic	insuto-rusitemitayo.henkannnomadogaurusaisi,kutoutenwoiretaraeijinyuuryokuninattyau?			インストールしてみたよ。変換の窓がうるさいし、句読点を入れたら英字入力になっちゃう？	Multi-sentence with periods, commas, and question mark
+ja_basic	kyouhaame.ashitahahare.			今日は雨。明日は晴れ。	Multiple Japanese sentences without Enter
+en_phrase	main.rs			main.rs	Filename with extension
+en_phrase	example.com			example.com	Domain with TLD
+en_phrase	Next.js			Next.js	Dotted framework name
+mixed	mettyaiikanjininattekita.App			めっちゃいい感じになってきた。App	Japanese sentence followed by .App
+mixed	yaime.example.co.jpdehaifushiyou			yaime.example.co.jp で配布しよう	Domain immediately followed by Japanese particle
+en_phrase	example.co.jp/yaime			example.co.jp/yaime	Domain with subpath
+mixed	example.co.jp/yaimetodottigaiikana?			example.co.jp/yaime とどっちがいいかな？	Domain+subpath followed by Japanese question
+mixed	App storede			App store で	English word + particle not swallowed by SymSpell
+mixed	App storedehaifuttemuzukasii?			App store で配布って難しい？	English phrase + particle + Japanese question

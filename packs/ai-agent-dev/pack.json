@@ -1,0 +1,36 @@
+{
+  "schema_version": 1,
+  "slug": "ai-agent-dev",
+  "title": "AI エージェント開発",
+  "title_en": "AI Agent Engineering",
+  "category": "developer",
+  "description": "MCP・Subagent・Worktree・Vibe Coding など最新のエージェント開発用語を既存変換に影響なく補完します。",
+  "license": "CC0-1.0",
+  "maintainers": ["caprerinc"],
+  "version": "2026.12.17-1",
+  "ja": [
+    { "reading": "ばいぶこーでぃんぐ", "surface": "バイブコーディング", "source_note": "agent workflow term" },
+    { "reading": "さぶえーじぇんと", "surface": "サブエージェント", "source_note": "multi-agent delegation" },
+    { "reading": "わーくつりー", "surface": "ワークツリー", "source_note": "git worktree isolation" },
+    { "reading": "えむしーぴーさーば", "surface": "MCPサーバー", "source_note": "Model Context Protocol" },
+    { "reading": "えーじぇんとるーぷ", "surface": "エージェントループ", "source_note": "tool loop pattern" },
+    { "reading": "つーるゆーす", "surface": "ツールユース", "source_note": "tool calling" },
+    { "reading": "こんぱくしょん", "surface": "コンパクション", "source_note": "context compaction" },
+    { "reading": "ぷらんもーど", "surface": "プランモード", "source_note": "plan/execute split" },
+    { "reading": "ぷろんぷとちゅうにゅう", "surface": "プロンプト注入", "source_note": "security safety term" },
+    { "reading": "こうぞうかしゅつりょく", "surface": "構造化出力", "source_note": "structured output" },
+    { "reading": "はるしねーしょん", "surface": "ハルシネーション", "source_note": "model reliability term" },
+    { "reading": "らぐぱいぷらいん", "surface": "RAGパイプライン", "source_note": "retrieval augmented generation" },
+    { "reading": "ふぁんくしょんこーる", "surface": "ファンクションコール", "source_note": "function calling" },
+    { "reading": "えーじぇんとふろー", "surface": "Agentフロー", "source_note": "multi-step agent flow" }
+  ],
+  "en": [
+    { "key": "agentic", "surface": "agentic", "source_note": "AI engineering adjective" },
+    { "key": "subagent", "surface": "Subagent", "source_note": "delegated worker term" },
+    { "key": "worktree", "surface": "worktree", "source_note": "git worktree term" },
+    { "key": "mcp-server", "surface": "MCP server", "source_note": "Model Context Protocol" },
+    { "key": "claude-code", "surface": "Claude Code", "source_note": "AI coding CLI" },
+    { "key": "langgraph", "surface": "LangGraph", "source_note": "agent orchestration lib" },
+    { "key": "toolcall", "surface": "tool call", "source_note": "agent invocation" }
+  ]
+}

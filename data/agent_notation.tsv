@@ -1,0 +1,212 @@
+# category	input	left_ctx	right_ctx	expected_top	notes
+# Negative / preservation cases (>= 30%): must remain unchanged or preserve Japanese/math/URLs/emails/handles/currency
+neg_slash_punct	/			・	Single slash -> nakaguro
+neg_slash_punct	///			・・・	Triple slash -> 3x nakaguro
+neg_slash_punct	kyou/ashita			今日・明日	Japanese A/B with slash
+neg_slash_punct	/kyou			・今日	Leading slash + clean Japanese reading
+neg_slash_punct	ima/ato			今・あと	Clean romaji A/B
+neg_slash_punct	natsu/fuyu			夏・冬	Seasons with slash
+neg_slash_punct	kita/minami			北・南	Directions with slash
+neg_slash_punct	migi/hidari			右・左	Left/right with slash
+neg_slash_punct	ue/shita			上・した	Up/down with slash
+neg_slash_punct	mae/ushiro			前・後ろ	Front/back with slash
+neg_slash_punct	/ashitamo			・明日も	Leading slash + JA
+neg_slash_punct	/korekara			・これから	Leading slash + JA
+neg_slash_punct	asa/yoru			朝・夜	Clean romaji day/night slash
+neg_slash_punct	higashi/nishi			東・西	Clean romaji east/west slash
+neg_slash_punct	otoko/onna			男・女	Clean romaji pair slash
+neg_slash_pairs	CI/CD			CI/CD	Uppercase slash pair
+neg_slash_pairs	CI/CDnosettei			CI/CD の設定	Uppercase slash pair + JA
+neg_slash_pairs	A/B			A/B	Single-letter upper pair
+neg_slash_pairs	A/Btesuto			A/B テスト	Upper pair + katakana
+neg_slash_pairs	TCP/IP			TCP/IP	Network acronym pair
+neg_slash_pairs	ON/OFF			ON/OFF	Toggle acronym pair
+neg_slash_pairs	UI/UX			UI/UX	Design acronym pair
+neg_slash_pairs	and/or			and/or	English slash pair
+neg_slash_pairs	input/output			input/output	English slash pair
+neg_slash_pairs	on/off			on/off	Lowercase toggle pair
+neg_slash_pairs	yes/no			yes/no	Lowercase choice pair
+neg_slash_pairs	read/write			read/write	Lowercase IO pair
+neg_slash_numbers	5/3			5/3	Fraction
+neg_slash_numbers	24/7			24/7	Schedule ratio
+neg_slash_numbers	2026/12/17			2026/12/17	Date
+neg_slash_numbers	12/25			12/25	Short date
+neg_paths_urls	/usr/local/bin			/usr/local/bin	POSIX path
+neg_paths_urls	/etc/hosts			/etc/hosts	POSIX config path
+neg_paths_urls	http://localhost:3000/apiwotataku			http://localhost:3000/api を叩く	URL + JA
+neg_paths_urls	https://yaime.caprer.co.jp/docs			https://yaime.caprer.co.jp/docs	HTTPS URL
+neg_paths_urls	//komento			//komento	Line comment prefix preserved
+neg_paths_urls	./scripts/deploy.sh			./scripts/deploy.sh	Relative path
+neg_paths_urls	~/.zshrc			~/.zshrc	Dotfile path
+neg_paths_urls	cargo test			cargo test	CLI cargo command
+neg_paths_urls	rm -rf build			rm -rf build	CLI command with flags and arg
+neg_paths_urls	../README.md			../README.md	Relative parent doc path
+neg_paths_urls	/usr/bin/env			/usr/bin/env	Executable path
+neg_currency	$100			$100	Currency literal
+neg_currency	$1			$1	Dollar amount
+neg_currency	$42			$42	Currency literal
+neg_currency	$HOME			$HOME	Shell env var
+neg_currency	$PATH			$PATH	Shell env var
+neg_currency	$			$	Bare dollar
+neg_currency	$$			$$	Double dollar
+neg_currency	$(ls)			$(ls)	Command substitution literal
+neg_currency	${HOME}			${HOME}	Brace env var literal
+neg_currency	$USER			$USER	Shell env var literal
+neg_currency	$SHELL			$SHELL	Shell env var literal
+neg_handles_email	@alice			@alice	Bare handle
+neg_handles_email	@alicenimention			@alice に mention	Handle + JA
+neg_handles_email	@example_botnimention			@example_bot に mention	Underscore handle + JA
+neg_handles_email	foo@example.com			foo@example.com	Email address
+neg_handles_email	foo@example.comniokuru			foo@example.com に送る	Email + JA
+neg_brackets_kana	[]			「」	Brackets
+neg_brackets_kana	[kyou]			「今日」	Bracketed JA
+neg_brackets_kana	brewdeinsuto-rusitaYAIMEgane			brew でインストールした YAIME がね	Regression guard
+neg_brackets_kana	...			…	Ellipsis
+# Fixed existing holes around slashes, currency, issues, paths, CLI flags
+fix_slash_ja	sore/kore			それ・これ	JA words matching short EN keys
+fix_slash_ja	kore/sore			これ・それ	JA words matching short EN keys
+fix_slash_ja	are/kore			あれ・これ	JA words matching short EN keys
+fix_posix_tail	/usr/local/binnioku			/usr/local/bin に置く	POSIX path + JA particle
+fix_posix_tail	/etc/hostswohensyuu			/etc/hosts を編集	POSIX hosts path + JA
+fix_posix_tail	/var/logwomiru			/var/log を見る	POSIX var path + JA
+fix_posix_tail	/usr/bin/envwotsukau			/usr/bin/env を使う	POSIX env path + JA
+fix_posix_tail	/opt/homebrew/binnioku			/opt/homebrew/bin に置く	Deep POSIX path + JA
+fix_currency_tail	$100desu			$100 です	Currency + です
+fix_currency_tail	$50wotsukau			$50 を使う	Currency + を + 使う
+fix_currency_tail	$1,200desu			$1,200 です	Comma currency + です
+fix_currency_tail	$99.5desu			$99.5 です	Decimal currency + です
+fix_currency_tail	$200woharau			$200 を払う	Currency + を + 払う
+fix_issue_tail	#123wonaosu			#123 を直す	Issue ref + を直す
+fix_issue_tail	#42wokakunin			#42 を確認	Issue ref + を確認
+fix_issue_tail	#100wotojiru			#100 を閉じる	Issue ref + を閉じる
+fix_issue_tail	#77wokaku			#77 を書く	Issue ref + を書く
+fix_issue_tail	#9womiru			#9 を見る	Issue ref + を見る
+fix_flag_tail	--dangerously-skip-permissionswotukeru			--dangerously-skip-permissions をつける	Long CLI flag + JA
+fix_flag_tail	--releasewotsukau			--release を使う	Short CLI flag + JA
+fix_flag_tail	--verbosewotuika			--verbose を追加	Flag + JA
+fix_flag_tail	--allow-failwotsukeru			--allow-fail をつける	Kebab flag + JA
+fix_flag_tail	--dry-rundekakunin			--dry-run で確認	Kebab flag + で + 確認
+# Positive cases: standalone slash commands (A-group & B-group & kebab)
+agent_cmd_solo	/plan			/plan	Slash command standalone
+agent_cmd_solo	/compact			/compact	Slash command standalone
+agent_cmd_solo	/clear			/clear	Slash command standalone
+agent_cmd_solo	/help			/help	Slash command standalone
+agent_cmd_solo	/init			/init	Slash command (romaji-ambiguous A-group)
+agent_cmd_solo	/review			/review	Slash command standalone
+agent_cmd_solo	/model			/model	Slash command standalone
+agent_cmd_solo	/resume			/resume	Slash command (romaji-ambiguous A-group)
+agent_cmd_solo	/config			/config	Slash command standalone
+agent_cmd_solo	/memory			/memory	Slash command standalone
+agent_cmd_solo	/agents			/agents	Slash command standalone
+agent_cmd_solo	/mcp			/mcp	Slash command non-romaji acronym
+agent_cmd_solo	/permissions			/permissions	Slash command standalone
+agent_cmd_solo	/status			/status	Slash command standalone
+agent_cmd_solo	/login			/login	Slash command standalone
+agent_cmd_solo	/logout			/logout	Slash command standalone
+agent_cmd_solo	/cost			/cost	Slash command standalone
+agent_cmd_solo	/doctor			/doctor	Slash command standalone
+agent_cmd_solo	/bug			/bug	Slash command standalone
+agent_cmd_solo	/vim			/vim	Slash command standalone
+agent_cmd_solo	/ide			/ide	Slash command standalone
+agent_cmd_solo	/diff			/diff	Slash command standalone
+agent_cmd_solo	/undo			/undo	Slash command standalone
+agent_cmd_solo	/reset			/reset	Slash command standalone
+agent_cmd_solo	/quit			/quit	Slash command standalone
+agent_cmd_solo	/exit			/exit	Slash command standalone
+agent_cmd_solo	/fast			/fast	Slash command standalone
+agent_cmd_solo	/think			/think	Slash command standalone
+agent_cmd_solo	/boost			/boost	Slash command standalone
+agent_cmd_solo	/goal			/goal	Slash command standalone
+agent_cmd_solo	/learn			/learn	Slash command standalone
+agent_cmd_solo	/schedule			/schedule	Slash command standalone
+agent_cmd_solo	/browser			/browser	Slash command standalone
+agent_cmd_solo	/swarm			/swarm	Slash command standalone
+agent_cmd_solo	/teamwork			/teamwork	Slash command standalone
+agent_cmd_solo	/grill-me			/grill-me	Kebab slash command
+agent_cmd_solo	/add-dir			/add-dir	Kebab slash command
+agent_cmd_solo	/context			/context	Slash command standalone
+agent_cmd_solo	/export			/export	Slash command standalone
+agent_cmd_solo	/hooks			/hooks	Slash command standalone
+agent_cmd_solo	/search			/search	Slash command standalone
+agent_cmd_solo	/find			/find	Slash command standalone
+agent_cmd_solo	/tmp			/tmp	Non-romaji short dir/cmd
+agent_cmd_solo	/refactor			/refactor	B-group EN command
+agent_cmd_solo	/deploy			/deploy	B-group EN command
+agent_cmd_solo	/lint			/lint	B-group non-romaji command
+agent_cmd_solo	/commit			/commit	Slash command standalone
+# Positive cases: slash commands with Japanese tail
+agent_cmd_tail	/planwojikkou			/plan を実行	Command + particle + verb
+agent_cmd_tail	/planwotsukau			/plan を使う	Command + particle + verb
+agent_cmd_tail	/compactwotsukau			/compact を使う	Command + tail
+agent_cmd_tail	/clearwotsukau			/clear を使う	Command + tail
+agent_cmd_tail	/reviewwoonegai			/review をお願い	Command + tail
+agent_cmd_tail	/grill-mewoshite			/grill-me をして	Kebab command + tail
+agent_cmd_tail	/statuswokakunin			/status を確認	Command + tail
+agent_cmd_tail	/modelwokaeru			/model を変える	Command + tail
+agent_cmd_tail	/configwohiraku			/config を開く	Command + tail
+agent_cmd_tail	/diffwomiru			/diff を見る	Command + tail
+agent_cmd_tail	/exportwosuruyo			/export をするよ	Command + tail
+agent_cmd_tail	/initwosuruyo			/init をするよ	Ambiguous A-group command + tail
+agent_cmd_tail	/resumewosuruyo			/resume をするよ	Ambiguous A-group command + tail
+# Positive cases: slash commands inline inside Japanese sentences
+agent_cmd_inline	Cursorno/planwojikkoushite			Cursor の /plan を実行して	EN + particle + /command + JA
+agent_cmd_inline	claudecodede/planwotsukau			Claude Code で /plan を使う	Overlay brand + particle + /command + JA
+agent_cmd_inline	Claude Codede/compactwotsukau			Claude Code で /compact を使う	Spaced EN brand + particle + /command
+agent_cmd_inline	Xcodekarakotobade/review			Xcode から言葉で /review	Inline /review after particle
+agent_cmd_inline	kokode/clearwotsukau			ここで /clear を使う	JA adverb + particle + /command
+agent_cmd_inline	tsugini/initwosuru			次に /init をする	JA + particle + /init
+agent_cmd_inline	madeno/statuswomiru			までの /status を見る	JA + particle + /status
+agent_cmd_inline	gitno/diffwokakunin			git の /diff を確認	lowercase EN + particle + /diff
+agent_cmd_inline	Cursorde/grill-mewotamesu			Cursor で /grill-me を試す	EN + particle + kebab cmd
+agent_cmd_inline	Slackde/schedulewosettei			Slack で /schedule を設定	EN + particle + /schedule
+# Left-context start-of-field / newline-after cases
+agent_cmd_ctx	/plan		次に	/plan 	Leading slash followed by JA right boundary
+agent_cmd_ctx	/clear			/clear	Start of empty field
+agent_cmd_ctx	/grill-me		を入力	/grill-me 	Kebab command with right boundary
+agent_cmd_ctx	/compact			/compact	Empty field start
+# Positive cases: @path references (standalone, with tail, after spaced EN phrases)
+agent_at_path	@README.md			@README.md	@file with uppercase stem + ext
+agent_at_path	@CLAUDE.md			@CLAUDE.md	@file uppercase stem + ext
+agent_at_path	@AGENTS.md			@AGENTS.md	@file uppercase stem + ext
+agent_at_path	@Cargo.toml			@Cargo.toml	@file with .toml
+agent_at_path	@package.json			@package.json	@file with .json
+agent_at_path	@src/main.rs			@src/main.rs	@path with slash + ext
+agent_at_path	@src/lib.rs			@src/lib.rs	@path with slash + ext
+agent_at_path	@crates/yaime-core/src/engine.rs			@crates/yaime-core/src/engine.rs	Deep @path
+agent_at_path	@dict_api/src/index.ts			@dict_api/src/index.ts	Deep JS/TS @path
+agent_at_path	@macos/Sources/SettingsWindow.swift			@macos/Sources/SettingsWindow.swift	Swift @path
+agent_at_path	@README.mdwoyonde			@README.md を読んで	@file + JA tail
+agent_at_path	@src/main.rswoyonde			@src/main.rs を読んで	@path + JA tail
+agent_at_path	@src/main.rswomiru			@src/main.rs を見る	@path + JA tail
+agent_at_path	@Cargo.tomlwokakunin			@Cargo.toml を確認	@file + JA tail
+agent_at_path	@package.jsonwohensyuu			@package.json を編集	@file + JA tail
+agent_at_path	@README.mdwomiru			@README.md を見る	@file + JA を見る
+agent_at_path	Claude Codede@src/main.rswoyonde			Claude Code で @src/main.rs を読んで	Spaced EN phrase + de + @path + JA tail
+agent_at_path	Claude Codede@README.mdwoyonde			Claude Code で @README.md を読んで	Spaced EN phrase + de + @README.md + JA tail
+agent_at_path	VS Codede@package.jsonwohensyuu			VS Code で @package.json を編集	VS Code + @file + JA
+agent_at_path	Cursorde@src/lib.rswokaku			Cursor で @src/lib.rs を書く	Single EN word + de + @path + JA
+agent_at_path	Codexni@Cargo.tomlwowatasu			Codex に @Cargo.toml を渡す	Codex + @file + JA
+agent_at_path	GitHubde@docs/guide.mdwomiru			GitHub で @docs/guide.md を見る	GitHub + @path + JA
+# Positive cases: $skill references
+agent_dollar_skill	$skill			$skill	Bare $skill
+agent_dollar_skill	$learn			$learn	Bare $learn
+agent_dollar_skill	$orchestration			$orchestration	Bare $orchestration
+agent_dollar_skill	$orca-cli			$orca-cli	Kebab $skill
+agent_dollar_skill	$skill_v2			$skill_v2	Underscore + digit $skill
+agent_dollar_skill	$skillwotsukau			$skill を使う	$skill + JA
+agent_dollar_skill	$learnwotsukau			$learn を使う	$learn + JA
+agent_dollar_skill	$HOMEnioku			$HOME に置く	Upper env var + JA
+agent_dollar_skill	$PATHwotoosu			$PATH を通す	Upper env var + JA
+agent_dollar_skill	$skillwokakunin			$skill を確認	$skill + JA
+agent_dollar_skill	Claude Codede$skillwotsukau			Claude Code で $skill を使う	Spaced EN phrase + $skill + JA
+agent_dollar_skill	Cursorde$learnwotsukau			Cursor で $learn を使う	Cursor + $learn + JA
+agent_dollar_skill	Antigravityde$skillwotsukau			Antigravity で $skill を使う	Antigravity + $skill + JA
+agent_dollar_skill	$skillwoyonde			$skill を読んで	$skill + を読んで
+agent_dollar_skill	$?			$?	Exit status literal
+agent_dollar_skill	$tesuto			$tesuto	Romaji dollar token literal
+# Combined multi-notation cases
+agent_combined	Claude Codede/planwotsukau			Claude Code で /plan を使う	Spaced brand + /plan + JA
+agent_combined	Cursorde/compactwoshite			Cursor で /compact をして	Cursor + /compact + をして
+agent_combined	GitHub Actionsnoconfig.ymlwomiru			GitHub Actions の config.yml を見る	Spaced brand + dotted filename + JA
+agent_combined	Claude Codede/reviewwoonegai			Claude Code で /review をお願い	Brand + /review + JA
+agent_combined	Codexde@src/main.rswonaosu			Codex で @src/main.rs を直す	Brand + @path + を直す

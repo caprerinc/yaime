@@ -1,0 +1,71 @@
+name: Pack Review (L0-L4)
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'packs/**'
+      - 'scripts/validate-packs.mjs'
+      - 'scripts/moderate-pack-ai.mjs'
+
+permissions:
+  contents: read
+
+jobs:
+  pack-gates:
+    name: L0-L3 Pack Validation, Non-Interference & AI Triage
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout with history for PR diff count
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .node-version
+
+      - name: L0+L1 Validate Pack Schemas & PR Diff Cap (<=50 entries)
+        run: |
+          node scripts/validate-packs.mjs \
+            --packs-dir packs \
+            --pr-diff "origin/${{ github.base_ref }}"
+
+      - name: Build Dict & CLI for L2 Non-Interference Gate
+        run: |
+          unset MISE_SHELL __MISE_DIFF __MISE_SESSION __MISE_ORIG_PATH || true
+          export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+          make dicts
+          cargo build --release -p yaime-cli
+
+      - name: L2 Non-Interference Verification (eval & heldout = 0 diffs)
+        run: |
+          node scripts/validate-packs.mjs \
+            --packs-dir packs \
+            --verify-cli ./target/release/yaime-cli \
+            --dict build/yaime.dict \
+            --corpus data/eval_corpus.tsv \
+            --corpus data/heldout_eval.tsv
+
+      - name: L3 AI Triage (Reject or Escalate to CODEOWNERS; Never Auto-Approve)
+        env:
+          PACK_MODERATION_API_KEY: ${{ secrets.PACK_MODERATION_API_KEY }}
+          PACK_MODERATION_API_URL: ${{ vars.PACK_MODERATION_API_URL }}
+          PACK_MODERATION_MODEL: ${{ vars.PACK_MODERATION_MODEL }}
+        run: |
+          if [ -z "${PACK_MODERATION_API_KEY:-}" ]; then
+            echo "::notice::PACK_MODERATION_API_KEY not configured; skipping L3 AI triage."
+            exit 0
+          fi
+          node scripts/moderate-pack-ai.mjs \
+            --packs-dir packs \
+            --pr-diff "origin/${{ github.base_ref }}" \
+            --report-out pack-moderation-summary.md
+          cat pack-moderation-summary.md >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Cleanup build outputs
+        if: always()
+        run: rm -rf build pack-moderation-summary.md
