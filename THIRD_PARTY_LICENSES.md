@@ -868,6 +868,8 @@ YAIME's neural Kana-to-Kanji training pipeline (`training/neural_converter/`) su
 
 ### Related Projects & Acknowledgments
 
+YAIME's design and direction were heavily inspired by [azooKey](https://azookey.com/) ([Zenzai](https://github.com/azooKey/AzooKeyKanaKanjiConverter) / [Nagamochi](https://huggingface.co/Miwa-Keita/nagamochi-v1-stage2)) for compact on-device neural Kana-to-Kanji conversion and [Meltype](https://meltype.moe/) for seamless Japanese/English typing. We are deeply grateful to their creators for building and sharing such inspiring work.
+
 - **Google Japanese Input / Mozc** — https://github.com/google/mozc
 - **azooKey** — https://azookey.com/ / https://github.com/azooKey/azooKey-Desktop
 - **Zenzai** (`AzooKeyKanaKanjiConverter` / `Miwa-Keita`) — https://github.com/azooKey/AzooKeyKanaKanjiConverter / https://huggingface.co/Miwa-Keita

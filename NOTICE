@@ -82,6 +82,11 @@ THIRD_PARTY_LICENSES.md.
         https://github.com/google/sentencepiece
 
 4. Related Projects & Acknowledgments
+   YAIME's design and direction were heavily inspired by azooKey (Zenzai /
+   Nagamochi) for compact on-device neural Kana-to-Kanji conversion and Meltype
+   for seamless Japanese/English typing. We are deeply grateful to their
+   creators for building and sharing such inspiring work.
+
    YAIME is an independent implementation written in Rust, Swift, and Win32/TSF.
    It does not reuse proprietary or GPL/copyleft source code (including GPL SKK
    implementations), nor external IME neural model weights or datasets (with the
