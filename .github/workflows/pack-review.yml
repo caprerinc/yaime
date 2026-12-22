@@ -29,17 +29,21 @@ jobs:
           node-version-file: .node-version
 
       - name: L0+L1 Validate Pack Schemas & PR Diff Cap (<=50 entries)
+        env:
+          BASE_REF: ${{ github.base_ref }}
         run: |
           node scripts/validate-packs.mjs \
             --packs-dir packs \
-            --pr-diff "origin/${{ github.base_ref }}"
+            --pr-diff "origin/${BASE_REF}"
 
       - name: Build Dict & CLI for L2 Non-Interference Gate
         run: |
           unset MISE_SHELL __MISE_DIFF __MISE_SESSION __MISE_ORIG_PATH || true
-          export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+          for d in "$HOME/.cargo/bin" "/opt/homebrew/opt/rustup/bin" "/opt/homebrew/bin"; do
+            if [ -d "$d" ]; then export PATH="$d:$PATH"; fi
+          done
           make dicts
-          cargo build --release -p yaime-cli
+          cargo build --release -p yaime-cli --locked
 
       - name: L2 Non-Interference Verification (eval & heldout = 0 diffs)
         run: |
@@ -52,6 +56,7 @@ jobs:
 
       - name: L3 AI Triage (Reject or Escalate to CODEOWNERS; Never Auto-Approve)
         env:
+          BASE_REF: ${{ github.base_ref }}
           PACK_MODERATION_API_KEY: ${{ secrets.PACK_MODERATION_API_KEY }}
           PACK_MODERATION_API_URL: ${{ vars.PACK_MODERATION_API_URL }}
           PACK_MODERATION_MODEL: ${{ vars.PACK_MODERATION_MODEL }}
@@ -62,7 +67,7 @@ jobs:
           fi
           node scripts/moderate-pack-ai.mjs \
             --packs-dir packs \
-            --pr-diff "origin/${{ github.base_ref }}" \
+            --pr-diff "origin/${BASE_REF}" \
             --report-out pack-moderation-summary.md
           cat pack-moderation-summary.md >> "$GITHUB_STEP_SUMMARY" || true
 

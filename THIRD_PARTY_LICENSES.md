@@ -13,7 +13,8 @@ The core engine source code and bundled base dictionaries link or transform the 
 ### Mozc (`BSD-3-Clause`)
 
 ```text
-Copyright 2010-2026 Google Inc. All Rights Reserved.
+Copyright 2010-2018, Google Inc.
+All rights reserved.
 
 Redistribution and use in source and binary forms, with or without
 modification, are permitted provided that the following conditions are
@@ -231,12 +232,12 @@ Upstream Model Attributions & Modifications
 
 ## 4.1 GGUF Format & K-Quantization Specification (`ggml` / `llama.cpp`, MIT License)
 
-`yaime-reranker` implements a clean-room pure-Rust parser and dequantizer/dot-product kernels for the GGUF container format and `Q4_K` / `Q6_K` / `Q8_0` block quantization layouts defined by `ggml` / `llama.cpp`. We acknowledge and include the MIT notice for the `ggml` authors:
+`yaime-reranker` implements an independent pure-Rust parser and dequantizer/dot-product kernels for the GGUF container format and `Q4_K` / `Q6_K` / `Q8_0` block quantization layouts defined by `ggml` / `llama.cpp`. We acknowledge and include the MIT notice for the `ggml` authors:
 
 ```text
 MIT License
 
-Copyright (c) 2023-2024 The ggml authors
+Copyright (c) 2023-2026 The ggml authors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -261,18 +262,57 @@ SOFTWARE.
 
 ## 5. Windows TSF & Installer Additional Dependencies (`windows/Cargo.lock` & NSIS)
 
-In addition to the root crates above, the Windows 10/11 (x64) build (`yaime_tsf.dll`, `yaime-settings.exe`) uses only permissively licensed Rust crates (`MIT`, `Apache-2.0`, `BSD-3-Clause`, `0BSD`, `Zlib`) and NSIS installer stubs (`zlib/libpng` license):
+`windows/Cargo.lock` contains **59 external crates total**: the **13 crates** shared with the root workspace (Section 3) plus the **46 Windows-only crates** listed below, along with NSIS installer stubs (`zlib/libpng` license; the optional LZMA compression module in NSIS is under CPL-1.0 per upstream `COPYING`). All crates use permissive licenses (`MIT`, `Apache-2.0`, `BSD-3-Clause`, `BSD-1-Clause`, `0BSD`, `Zlib`).
 
-| Component / Crate | Version | Purpose | License |
+| Crate | Version | License | Upstream |
 | --- | --- | --- | --- |
-| `windows` / `windows-core` / `windows-implement` / `windows-interface` / `windows-result` / `windows-strings` / `windows-targets` (+ target import libs `0.52.6`) | `0.58.0` | Official Microsoft Windows Win32 / COM / TSF bindings | `MIT OR Apache-2.0` |
-| `ed25519-dalek` (`curve25519-dalek`, `subtle`) | `2.2.0` / `4.1.3` | Pure-Rust Ed25519 manifest signature verification | `BSD-3-Clause` |
-| `ed25519` / `signature` / `pkcs8` / `spki` / `der` / `const-oid` / `base64ct` | `2.2.x` / `0.x` | Cryptographic signature & key decoding primitives | `Apache-2.0 OR MIT` |
-| `sha2` / `digest` / `crypto-common` / `block-buffer` / `cpufeatures` / `typenum` / `generic-array` / `fiat-crypto` | `0.10.x` | SHA-256 checksum & curve field arithmetic | `MIT OR Apache-2.0` (`generic-array`: `MIT`, `fiat-crypto`: `MIT OR Apache-2.0 OR BSD-1-Clause`) |
-| `base64` | `0.22.1` | Base64 decoding | `MIT OR Apache-2.0` |
-| `flate2` / `miniz_oxide` / `crc32fast` / `adler2` / `simd-adler32` | `1.1.11` / `0.9.1` | Pure-Rust gzip dictionary decompression | `MIT OR Apache-2.0` (`miniz_oxide`: `MIT OR Zlib OR Apache-2.0`, `adler2`: `0BSD OR MIT OR Apache-2.0`) |
-| `zeroize` / `cfg-if` / `semver` / `rustc_version` / `version_check` | `1.x` / `0.x` | Key material zeroization & build metadata | `MIT OR Apache-2.0` |
-| Nullsoft Scriptable Install System (NSIS) | `3.x` | Windows installer wrapper (`YAIME-*-x64-setup.exe`) | `zlib/libpng` (permissive) |
+| `adler2` | `2.0.1` | `0BSD OR MIT OR Apache-2.0` | https://github.com/oyvindln/adler2 |
+| `base64` | `0.22.1` | `MIT OR Apache-2.0` | https://github.com/marshallpierce/rust-base64 |
+| `base64ct` | `1.6.0` | `Apache-2.0 OR MIT` | https://github.com/RustCrypto/formats/tree/master/base64ct |
+| `block-buffer` | `0.10.4` | `MIT OR Apache-2.0` | https://github.com/RustCrypto/utils |
+| `cfg-if` | `1.0.5` | `MIT OR Apache-2.0` | https://github.com/rust-lang/cfg-if |
+| `const-oid` | `0.9.6` | `Apache-2.0 OR MIT` | https://github.com/RustCrypto/formats/tree/master/const-oid |
+| `cpufeatures` | `0.2.17` | `MIT OR Apache-2.0` | https://github.com/RustCrypto/utils |
+| `crc32fast` | `1.5.6` | `MIT OR Apache-2.0` | https://github.com/srijs/rust-crc32fast |
+| `crypto-common` | `0.1.7` | `MIT OR Apache-2.0` | https://github.com/RustCrypto/traits |
+| `curve25519-dalek` | `4.1.3` | `BSD-3-Clause` | https://github.com/dalek-cryptography/curve25519-dalek/tree/main/curve25519-dalek |
+| `curve25519-dalek-derive` | `0.1.1` | `MIT/Apache-2.0` | https://github.com/dalek-cryptography/curve25519-dalek |
+| `der` | `0.7.10` | `Apache-2.0 OR MIT` | https://github.com/RustCrypto/formats/tree/master/der |
+| `digest` | `0.10.7` | `MIT OR Apache-2.0` | https://github.com/RustCrypto/traits |
+| `ed25519` | `2.2.3` | `Apache-2.0 OR MIT` | https://github.com/RustCrypto/signatures/tree/master/ed25519 |
+| `ed25519-dalek` | `2.2.0` | `BSD-3-Clause` | https://github.com/dalek-cryptography/curve25519-dalek/tree/main/ed25519-dalek |
+| `fiat-crypto` | `0.2.9` | `MIT OR Apache-2.0 OR BSD-1-Clause` | https://github.com/mit-plv/fiat-crypto |
+| `flate2` | `1.1.11` | `MIT OR Apache-2.0` | https://github.com/rust-lang/flate2-rs |
+| `generic-array` | `0.14.7` | `MIT` | https://github.com/fizyk20/generic-array |
+| `miniz_oxide` | `0.9.1` | `MIT OR Zlib OR Apache-2.0` | https://github.com/Frommi/miniz_oxide/tree/master/miniz_oxide |
+| `pkcs8` | `0.10.2` | `Apache-2.0 OR MIT` | https://github.com/RustCrypto/formats/tree/master/pkcs8 |
+| `rustc_version` | `0.4.1` | `MIT OR Apache-2.0` | https://github.com/djc/rustc-version-rs |
+| `semver` | `1.0.28` | `MIT OR Apache-2.0` | https://github.com/dtolnay/semver |
+| `sha2` | `0.10.9` | `MIT OR Apache-2.0` | https://github.com/RustCrypto/hashes |
+| `signature` | `2.2.0` | `Apache-2.0 OR MIT` | https://github.com/RustCrypto/traits/tree/master/signature |
+| `simd-adler32` | `0.3.10` | `MIT` | https://github.com/mcountryman/simd-adler32 |
+| `spki` | `0.7.3` | `Apache-2.0 OR MIT` | https://github.com/RustCrypto/formats/tree/master/spki |
+| `subtle` | `2.6.1` | `BSD-3-Clause` | https://github.com/dalek-cryptography/subtle |
+| `syn` | `2.0.119` | `MIT OR Apache-2.0` | https://github.com/dtolnay/syn |
+| `typenum` | `1.20.1` | `MIT OR Apache-2.0` | https://github.com/paholg/typenum |
+| `version_check` | `0.9.5` | `MIT/Apache-2.0` | https://github.com/SergioBenitez/version_check |
+| `windows` | `0.58.0` | `MIT OR Apache-2.0` | https://github.com/microsoft/windows-rs |
+| `windows-core` | `0.58.0` | `MIT OR Apache-2.0` | https://github.com/microsoft/windows-rs |
+| `windows-implement` | `0.58.0` | `MIT OR Apache-2.0` | https://github.com/microsoft/windows-rs |
+| `windows-interface` | `0.58.0` | `MIT OR Apache-2.0` | https://github.com/microsoft/windows-rs |
+| `windows-result` | `0.2.0` | `MIT OR Apache-2.0` | https://github.com/microsoft/windows-rs |
+| `windows-strings` | `0.1.0` | `MIT OR Apache-2.0` | https://github.com/microsoft/windows-rs |
+| `windows-targets` | `0.52.6` | `MIT OR Apache-2.0` | https://github.com/microsoft/windows-rs |
+| `windows_aarch64_gnullvm` | `0.52.6` | `MIT OR Apache-2.0` | https://github.com/microsoft/windows-rs |
+| `windows_aarch64_msvc` | `0.52.6` | `MIT OR Apache-2.0` | https://github.com/microsoft/windows-rs |
+| `windows_i686_gnu` | `0.52.6` | `MIT OR Apache-2.0` | https://github.com/microsoft/windows-rs |
+| `windows_i686_gnullvm` | `0.52.6` | `MIT OR Apache-2.0` | https://github.com/microsoft/windows-rs |
+| `windows_i686_msvc` | `0.52.6` | `MIT OR Apache-2.0` | https://github.com/microsoft/windows-rs |
+| `windows_x86_64_gnu` | `0.52.6` | `MIT OR Apache-2.0` | https://github.com/microsoft/windows-rs |
+| `windows_x86_64_gnullvm` | `0.52.6` | `MIT OR Apache-2.0` | https://github.com/microsoft/windows-rs |
+| `windows_x86_64_msvc` | `0.52.6` | `MIT OR Apache-2.0` | https://github.com/microsoft/windows-rs |
+| `zeroize` | `1.8.2` | `Apache-2.0 OR MIT` | https://github.com/RustCrypto/utils |
+| Nullsoft Scriptable Install System (NSIS) | `3.x` | `zlib/libpng` (LZMA stub: `CPL-1.0`) | https://nsis.sourceforge.io/Main_Page |
 
 ### Rust Crate License Texts
 
@@ -554,24 +594,290 @@ authorization of the copyright holder.
 
 ---
 
-## 6. Clean-Room Neural Kana-to-Kanji Converter Training Pipeline & Acknowledgments
+### Verbatim BSD-3-Clause License Texts (Windows Cryptography Crates)
 
-YAIME's neural Kana-to-Kanji training pipeline (`training/neural_converter/`) supports two cleanly separated model tracks without third-party model weights, `zenz` datasets/outputs, or commercial LLM API outputs: a permissive baseline track (`ODC-By 1.0`, `CC-BY 4.0`, `Apache-2.0`) and a separately tagged Wikipedia-augmented track (`CC-BY-SA 4.0`; core engine source code remains `Apache-2.0`):
+#### `ed25519-dalek` `2.2.0` (`BSD-3-Clause`)
+
+```text
+Copyright (c) 2017-2019 isis agora lovecruft. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+1. Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright
+notice, this list of conditions and the following disclaimer in the
+documentation and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
+IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED
+TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+#### `curve25519-dalek` `4.1.3` (`BSD-3-Clause`, including derived Go ed25519 notice)
+
+```text
+Copyright (c) 2016-2021 isis agora lovecruft. All rights reserved.
+Copyright (c) 2016-2021 Henry de Valence. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+1. Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright
+notice, this list of conditions and the following disclaimer in the
+documentation and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
+IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED
+TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE. 
+
+========================================================================
+
+Portions of curve25519-dalek were originally derived from Adam Langley's
+Go ed25519 implementation, found at <https://github.com/agl/ed25519/>,
+under the following licence:
+
+========================================================================
+
+Copyright (c) 2012 The Go Authors. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+   * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+   * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+   * Neither the name of Google Inc. nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
+IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER
+OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+#### `subtle` `2.6.1` (`BSD-3-Clause`)
+
+```text
+Copyright (c) 2016-2017 Isis Agora Lovecruft, Henry de Valence. All rights reserved.
+Copyright (c) 2016-2024 Isis Agora Lovecruft. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+1. Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+
+2. Redistributions in binary form must reproduce the above copyright
+notice, this list of conditions and the following disclaimer in the
+documentation and/or other materials provided with the distribution.
+
+3. Neither the name of the copyright holder nor the names of its
+contributors may be used to endorse or promote products derived from
+this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS
+IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED
+TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A
+PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED
+TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF
+LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
+### Verbatim MIT-Only Crate Notices
+
+#### `zmij` `1.0.23` (`MIT`)
+
+```text
+Permission is hereby granted, free of charge, to any
+person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the
+Software without restriction, including without
+limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of
+the Software, and to permit persons to whom the Software
+is furnished to do so, subject to the following
+conditions:
+
+The above copyright notice and this permission notice
+shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF
+ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED
+TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT
+SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY
+CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION
+OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
+IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+```
+
+#### `generic-array` `0.14.7` (`MIT`)
+
+```text
+The MIT License (MIT)
+
+Copyright (c) 2015 Bartłomiej Kamiński
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+#### `simd-adler32` `0.3.10` (`MIT`)
+
+```text
+MIT License
+
+Copyright (c) [2021] [Marvin Countryman]
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### NSIS `zlib/libpng` License
+
+```text
+Copyright (C) 1999-2026 Contributors
+
+This software is provided 'as-is', without any express or implied warranty.
+In no event will the authors be held liable for any damages arising from the
+use of this software.
+
+Permission is granted to anyone to use this software for any purpose,
+including commercial applications, and to alter it and redistribute it freely,
+subject to the following restrictions:
+
+  1. The origin of this software must not be misrepresented; you must not
+     claim that you wrote the original software. If you use this software in
+     a product, an acknowledgment in the product documentation would be
+     appreciated but is not required.
+
+  2. Altered source versions must be plainly marked as such, and must not be
+     misrepresented as being the original software.
+
+  3. This notice may not be removed or altered from any source distribution.
+```
+
+---
+
+## 6. Neural Kana-to-Kanji Converter Training Pipeline & Acknowledgments
+
+YAIME's neural Kana-to-Kanji training pipeline (`training/neural_converter/`) supports two separate model tracks without third-party IME model weights or commercial LLM API outputs: a permissive baseline track (`ODC-By 1.0`, `CC-BY 4.0`, `Apache-2.0`) and a separately tagged Wikipedia-augmented track (`CC-BY-SA 4.0`; core engine source code remains `Apache-2.0`).
+
+### Shipped v0.7.0 Model Datasets (`yaime-k2k-large-p2-s3-mwer-wiki-ccbysa-q4_k_m.gguf`)
 
 | Component | Upstream Project / Dataset | License | Usage in YAIME |
 |---|---|---|---|
-| **Japanese Web Corpus** | `HuggingFaceFW/fineweb-2` (`jpn_Jpan`) | **ODC-By 1.0** | Base training sentences, explicitly filtered to exclude Wikipedia / Wikimedia domains so no `CC-BY-SA` text enters baseline training |
-| **FineWeb2-HQ Corpus** | `epfml/FineWeb2-HQ` (`jpn_Jpan`) | **ODC-By 1.0** | High-quality Common Crawl-derived Japanese text subset |
-| **FineWeb2-Edu Japanese** | `hotchpotch/fineweb-2-edu-japanese` | **ODC-By 1.0** | Educational Common Crawl-derived Japanese text subset |
-| **Japanese Statutes** | `nlp-waseda/e_gov` (Digital Agency PDL1.0 compatible) | **CC-BY 4.0** | Formal modern Japanese legal prose |
-| **Literature Corpus** | `globis-university/aozorabunko-clean` | **CC-BY 4.0** | Modern-orthography (`新字新仮名`) public-domain Japanese works (filtered strictly to `新字新仮名`) |
-| **Morphological Analyzer** | `SudachiPy` / `SudachiDict` (Works Applications Co., Ltd.) | **Apache-2.0** | Training-time phonetic reading extraction and segmentation |
-| **Tokenizer** | `SentencePiece` (Google LLC) | **Apache-2.0** | Clean Unigram subword vocabulary trained solely on YAIME's clean corpus |
-| **Deep Learning Framework** | `PyTorch` | **BSD-3-Clause** | Model training and export pipeline |
-| **ML Libraries** | Hugging Face `transformers` / `datasets` / `safetensors` | **Apache-2.0** | Dataset streaming, training utilities, and safetensors serialization |
-| **Japanese Wikipedia (SA Model Track)** | `wikimedia/wikipedia` (`20231101.ja`) | **CC-BY-SA 4.0** | Separate model track (`--wiki-ratio` / `--max-wikipedia-docs`) for proper-noun coverage; resulting model weights (and embedded tokenizers) are distributed under `CC-BY-SA 4.0` with `models/ATTRIBUTION.md` and `models/LICENSE-CC-BY-SA-4.0.txt`, separate from the Apache-2.0 source code |
-| **MDN Web Docs Japanese (SA Model Track)** | `mdn/translated-content` (`files/ja`; code samples `CC0`) | **CC-BY-SA 2.5 → 4.0** | Optional technical prose (markdown/code stripped) used only in separately tagged `CC-BY-SA 4.0` model weights, separate from the Apache-2.0 source code |
+| **Japanese Web Corpus** | [`HuggingFaceFW/fineweb-2`](https://huggingface.co/datasets/HuggingFaceFW/fineweb-2) (`jpn_Jpan`) | **ODC-By 1.0** | Base training sentences (Wikimedia/Wikipedia domains excluded) |
+| **Literature Corpus** | [`globis-university/aozorabunko-clean`](https://huggingface.co/datasets/globis-university/aozorabunko-clean) | **CC-BY 4.0** | Modern-orthography (`新字新仮名`) public-domain Japanese works |
+| **Japanese Wikipedia (SA Track)** | [`wikimedia/wikipedia`](https://huggingface.co/datasets/wikimedia/wikipedia) (`20231101.ja`) | **CC-BY-SA 4.0** | Proper-noun coverage for `CC-BY-SA 4.0` weights (shipped with `models/ATTRIBUTION.md` and `models/LICENSE-CC-BY-SA-4.0.txt`) |
 
-### Acknowledgments
+### Additional Datasets & Tooling Supported by `training/neural_converter/` (Not Included in v0.7.0 Shipped Weights)
 
-- **azooKey / Zenzai** (`Miwa-Keita/zenz` / `azooKey`): YAIME gratefully acknowledges the pioneering open Japanese neural Kana-to-Kanji architecture demonstrated by **azooKey** and **Zenzai**. YAIME's neural converter (`yaime.task = "kana2kanji"`) is written and trained independently from scratch—without Zenzai/zenz datasets, model weights, outputs, prompt templates, or source code—while honoring their conceptual contribution to local neural Japanese input methods.
+| Component | Upstream Project / Dataset | License | Role |
+|---|---|---|---|
+| **FineWeb2-HQ Corpus** | [`epfml/FineWeb2-HQ`](https://huggingface.co/datasets/epfml/FineWeb2-HQ) (`jpn_Jpan`) | **ODC-By 1.0** | Optional high-quality web text subset |
+| **FineWeb2-Edu Japanese** | [`hotchpotch/fineweb-2-edu-japanese`](https://huggingface.co/datasets/hotchpotch/fineweb-2-edu-japanese) | **ODC-By 1.0** | Optional educational web text subset |
+| **Japanese Statutes** | [`nlp-waseda/e_gov`](https://huggingface.co/datasets/nlp-waseda/e_gov) (Digital Agency PDL1.0 compatible) | **CC-BY 4.0** | Optional modern legal prose |
+| **MDN Web Docs Japanese (SA Track)** | [`mdn/translated-content`](https://github.com/mdn/translated-content) (`files/ja`; code samples `CC0`) | **CC-BY-SA 2.5 → 4.0** | Optional technical prose (markdown/code stripped) |
+| **Morphological Analyzer** | [`SudachiPy`](https://github.com/WorksApplications/Sudachi) / [`SudachiDict`](https://github.com/WorksApplications/SudachiDict) | **Apache-2.0** | Training-time reading extraction (not bundled in binaries) |
+| **Tokenizer** | [`SentencePiece`](https://github.com/google/sentencepiece) (Google LLC) | **Apache-2.0** | Unigram subword tokenizer trained on YAIME's corpus |
+| **Deep Learning Framework** | PyTorch | **BSD-3-Clause** | Model training and export pipeline |
+| **ML Libraries** | Hugging Face `transformers` / `datasets` / `safetensors` | **Apache-2.0** | Dataset streaming, training, and safetensors serialization |
+
+### Related Projects & Acknowledgments
+
+- **Google Japanese Input / Mozc** — https://github.com/google/mozc
+- **azooKey** — https://azookey.com/ / https://github.com/azooKey/azooKey-Desktop
+- **Zenzai** (`AzooKeyKanaKanjiConverter` / `Miwa-Keita`) — https://github.com/azooKey/AzooKeyKanaKanjiConverter / https://huggingface.co/Miwa-Keita
+- **Nagamochi** (`Miwa-Keita/nagamochi-v1-stage2`, RWKV-7 history-learning neural Kana-to-Kanji model) — https://huggingface.co/Miwa-Keita/nagamochi-v1-stage2
+- **Meltype** — https://meltype.moe/
+- **Nazuna** (`KazumaNaka/nazuna`, unmodified Apache-2.0 context reranker) — https://huggingface.co/KazumaNaka/nazuna
+- **SKK / macSKK / AquaSKK / CorvusSKK** — https://github.com/skk-dev/ddskk / https://github.com/mtgto/macSKK / https://github.com/codefirst/aquaskk / https://github.com/nathancorvussolis/corvusskk
+- **ATOK** (JustSystems) — https://www.atok.com/
+- **Apple Japanese Input** — https://support.apple.com/guide/japanese-input-method/welcome/mac
+- **SymSpell** (Wolf Garbe, distance-1 deletion-neighborhood algorithm reference) — https://github.com/wolfgarbe/SymSpell
+- **ggml / llama.cpp** — https://github.com/ggml-org/ggml / https://github.com/ggml-org/llama.cpp
+
+YAIME is an independent implementation and is not affiliated with or endorsed by the projects or organizations above. No proprietary or GPL/copyleft source code (including GPL SKK implementations) or external IME neural model weights/datasets are reused, with the explicit exception of the unmodified Apache-2.0 `KazumaNaka/nazuna` reranker noted in Section 4.

@@ -1,31 +1,27 @@
 # YAIME Neural Kana-to-Kanji Converter (`training/neural_converter`)
 
-Clean-room training, quantization, and GGUF v3 export pipeline for YAIME's context-conditioned causal Kana-to-Kanji converter (`yaime.task = "kana2kanji"`), executed purely in Rust by [`crates/yaime-reranker`](../../crates/yaime-reranker/src/lib.rs).
+Training, quantization, and GGUF v3 export pipeline for YAIME's context-conditioned causal Kana-to-Kanji converter (`yaime.task = "kana2kanji"`), executed purely in Rust by [`crates/yaime-reranker`](../../crates/yaime-reranker/src/lib.rs).
 
-## Acknowledgments
+## Model Tracks & Independence
 
-We gratefully acknowledge **Zenzai** and **azooKey** for pioneering compact, local-first neural Kana-to-Kanji conversion and demonstrating how left-context-conditioned causal language models resolve homophones far better than n-gram lattices alone.
-
-YAIME's `neural_converter` pipeline is an independent **clean-room** implementation with two cleanly separated model tracks:
-- **Permissive baseline track**: `ODC-By 1.0` / `CC-BY 4.0` datasets only (Wikipedia, Wikimedia, Wiktionary, Wikisource, Wikibooks, and Wikiquote URLs are explicitly excluded during corpus streaming).
-- **CC-BY-SA 4.0 augmented track**: Optionally adds Japanese Wikipedia (`wikimedia/wikipedia`, `20231101.ja`) and MDN Web Docs Japanese (`mdn/translated-content`, `files/ja`) for proper-noun and technical coverage; resulting weights (and embedded tokenizers) are distributed separately under **CC BY-SA 4.0** alongside [`models/ATTRIBUTION.md`](../../models/ATTRIBUTION.md) and [`models/LICENSE-CC-BY-SA-4.0.txt`](../../models/LICENSE-CC-BY-SA-4.0.txt). Core engine and training code remain **Apache-2.0**.
-- **No GPL/AGPL/LGPL or commercial LLM API outputs**: No copyleft code/data, third-party model weights, `zenz` datasets/outputs, or synthetic sentences distilled from commercial LLM APIs.
+- **Shipped v0.7.0 model (`CC-BY-SA-4.0` track)**: Trained from scratch on **3 datasets** — [`HuggingFaceFW/fineweb-2`](https://huggingface.co/datasets/HuggingFaceFW/fineweb-2) (`jpn_Jpan`, Wikimedia domains excluded), [`globis-university/aozorabunko-clean`](https://huggingface.co/datasets/globis-university/aozorabunko-clean) (`新字新仮名` only), and Japanese Wikipedia ([`wikimedia/wikipedia`](https://huggingface.co/datasets/wikimedia/wikipedia), `20231101.ja`). Weights and embedded tokenizer are distributed separately under **CC BY-SA 4.0** alongside [`models/ATTRIBUTION.md`](../../models/ATTRIBUTION.md) and [`models/LICENSE-CC-BY-SA-4.0.txt`](../../models/LICENSE-CC-BY-SA-4.0.txt). Core engine and training code remain **Apache-2.0**.
+- **Permissive baseline track**: `ODC-By 1.0` / `CC-BY 4.0` datasets only (Wikipedia/Wikimedia URLs excluded during corpus streaming).
+- **No external IME weights or commercial LLM API outputs**: No copyleft code/data, third-party IME model weights/datasets (such as [`Zenzai`](https://github.com/azooKey/AzooKeyKanaKanjiConverter) or [`Nagamochi`](https://huggingface.co/Miwa-Keita/nagamochi-v1-stage2)), or synthetic sentences distilled from commercial LLM APIs. (YAIME's optional context reranker slot uses unmodified Apache-2.0 [`KazumaNaka/nazuna`](https://huggingface.co/KazumaNaka/nazuna) separately.)
 - **Zero benchmark contamination**: Every extracted `(reading, surface)` example is checked against `data/eval_corpus.tsv`, `data/heldout_eval.tsv`, and `data/agent_notation.tsv` and dropped if either `surface` or `reading` collides.
 
 ## License Matrix
 
 | Component | Upstream / Source | License | Usage in Pipeline |
 | :--- | :--- | :--- | :--- |
-| **FineWeb-2 (`jpn_Jpan`)** | `HuggingFaceFW/fineweb-2` (excluding Wikipedia / Wikimedia domains) | ODC-By 1.0 | Primary modern Japanese web text stream |
-| **FineWeb2-HQ (`jpn_Jpan`)** | `epfml/FineWeb2-HQ` | ODC-By 1.0 | High-quality Japanese web text subset |
-| **FineWeb2-Edu Japanese** | `hotchpotch/fineweb-2-edu-japanese` | ODC-By 1.0 | Educational Japanese web text subset |
-| **Aozora Bunko Clean** | `globis-university/aozorabunko-clean` (`新字新仮名` subset only) | CC-BY-4.0 | Clean modern-orthography literary prose |
-| **e-Gov Japanese Laws** | `nlp-waseda/e_gov` (Digital Agency PDL1.0 compatible) | CC-BY-4.0 | Formal modern statute prose |
-| **Japanese Wikipedia *(SA track only)*** | `wikimedia/wikipedia` (`20231101.ja`) | CC-BY-SA-4.0 | Proper-noun coverage for separately tagged `CC-BY-SA-4.0` weights |
-| **MDN Web Docs Japanese *(SA track only)*** | `mdn/translated-content` (`files/ja`; code examples CC0) | CC-BY-SA-2.5 → 4.0 | Technical prose (markdown & code blocks stripped) for `CC-BY-SA-4.0` weights |
-| **Mozc** *(reference dictionary ecosystem)* | Google Mozc | BSD-3-Clause | Compatible open Japanese dictionary lineage |
-| **SudachiPy & SudachiDict-core / full** | WorksApplications (`SplitMode.C`) | Apache-2.0 | Morphological tokenization & hiragana reading extraction |
-| **SentencePiece** | Google (`Unigram`, `byte_fallback=True`) | Apache-2.0 | Subword tokenizer + `<Y_*>` control symbols |
+| **FineWeb-2 (`jpn_Jpan`)** | [`HuggingFaceFW/fineweb-2`](https://huggingface.co/datasets/HuggingFaceFW/fineweb-2) (Wikimedia domains excluded) | ODC-By 1.0 | Shipped v0.7.0 base web text stream |
+| **Aozora Bunko Clean** | [`globis-university/aozorabunko-clean`](https://huggingface.co/datasets/globis-university/aozorabunko-clean) (`新字新仮名` only) | CC-BY-4.0 | Shipped v0.7.0 modern-orthography literary prose |
+| **Japanese Wikipedia *(SA track)*** | [`wikimedia/wikipedia`](https://huggingface.co/datasets/wikimedia/wikipedia) (`20231101.ja`) | CC-BY-SA-4.0 | Shipped v0.7.0 proper-noun coverage |
+| **FineWeb2-HQ *(optional loader)*** | [`epfml/FineWeb2-HQ`](https://huggingface.co/datasets/epfml/FineWeb2-HQ) | ODC-By 1.0 | Pipeline-supported subset (not in v0.7.0 weights) |
+| **FineWeb2-Edu Japanese *(optional loader)*** | [`hotchpotch/fineweb-2-edu-japanese`](https://huggingface.co/datasets/hotchpotch/fineweb-2-edu-japanese) | ODC-By 1.0 | Pipeline-supported subset (not in v0.7.0 weights) |
+| **e-Gov Japanese Laws *(optional loader)*** | [`nlp-waseda/e_gov`](https://huggingface.co/datasets/nlp-waseda/e_gov) (Digital Agency PDL1.0 compatible) | CC-BY-4.0 | Pipeline-supported legal prose (not in v0.7.0 weights) |
+| **MDN Web Docs Japanese *(optional loader, SA track)*** | [`mdn/translated-content`](https://github.com/mdn/translated-content) (`files/ja`; code examples CC0) | CC-BY-SA-2.5 → 4.0 | Pipeline-supported technical prose (not in v0.7.0 weights) |
+| **SudachiPy & SudachiDict** | [`Sudachi`](https://github.com/WorksApplications/Sudachi) / [`SudachiDict`](https://github.com/WorksApplications/SudachiDict) (`SplitMode.C`) | Apache-2.0 | Morphological tokenization & hiragana reading extraction |
+| **SentencePiece** | [`google/sentencepiece`](https://github.com/google/sentencepiece) (`Unigram`, `byte_fallback=True`) | Apache-2.0 | Subword tokenizer + `<Y_*>` control symbols |
 | **PyTorch & NumPy** | Meta / NumPy | BSD-3-Clause | Model training & quantization |
 | **HuggingFace `transformers` / `datasets` / `safetensors`** | Hugging Face | Apache-2.0 | `LlamaForCausalLM` training & streaming ingestion |
 | **YAIME Converter Pipeline** | This directory | Apache-2.0 | Corpus prep, training, GGUF v3 export, verification |
@@ -36,34 +32,37 @@ The runtime in `yaime-reranker` implements `LlamaForCausalLM` (RMSNorm, SwiGLU, 
 
 ### Presets
 
-| Preset | Layers | Hidden | FFN | Heads (`Q`/`KV`) | Approx. Params (16k tied vocab) | Target Hardware |
+| Preset | Layers | Hidden | FFN | Heads (`Q`/`KV`) | Approx. Params (`12k` tied vocab) | Target Hardware |
 | :--- | :---: | :---: | :---: | :---: | :---: | :--- |
-| `tiny` | 2 | 64 | 128 | 2 / 2 | ~1.1M | Local CPU smoke tests |
-| `small` | 10 | 384 | 1024 | 6 / 2 | ~22M | Interactive desktop IME (~Q8_0 ~24 MB) |
-| `medium` | 12 | 512 | 1408 | 8 / 4 | ~45M | High-accuracy desktop IME (~Q8_0 ~47 MB) |
-| `large` | 12 | 768 | 2048 | 12 / 4 | ~85M (12k vocab) | Desktop IME default (`Q4_K_M` ~53 MB) |
-| `large16` | 16 | 768 | 2048 | 12 / 4 | ~110M (12k vocab) | High-capacity experimental preset (`Q4_K_M` ~67 MB) |
+| `tiny` | 2 | 64 | 128 | 2 / 2 | ~1.0M | Local CPU smoke tests |
+| `small` | 10 | 384 | 1024 | 6 / 2 | ~21M | Interactive desktop IME |
+| `medium` | 12 | 512 | 1408 | 8 / 4 | ~43M | High-accuracy desktop IME |
+| `large` | 12 | 768 | 2048 | 12 / 4 | ~84.7M | Shipped v0.7.0 default (`Q4_K_M` 55.4 MB) |
+| `large16` | 16 | 768 | 2048 | 12 / 4 | ~110M | High-capacity experimental preset |
 
-### Tokenization & Sequence Layout
+### Tokenization & Sequence Layout (v0.7.0 / `12,000` Vocab)
 
-Each `(ctx, reading, surface)` sample uses a SentencePiece Unigram vocabulary (`16,000` pieces, `byte_fallback=True`, `unk_id=0`, `bos_id=1`, `eos_id=2`, `user_defined_symbols=["<Y_CTX>", "<Y_READ>", "<Y_OUT>"]`).
+Each `(hist, ctx, reading, surface)` sample uses a SentencePiece Unigram vocabulary (`12,000` pieces, `byte_fallback=True`, `unk_id=0`, `bos_id=1`, `eos_id=2`, `add_dummy_prefix=false`, `yaime.reading_mode=char_kana`, control symbols including `<Y_CTX>`, `<Y_READ>`, `<Y_OUT>`, `<Y_HIST>`, and `<Y_SEP>`).
 
-Segments are encoded individually with SentencePiece's default leading-`▁` normalization so Python training matches Rust `UnigramTokenizer::encode(seg, true)` token-for-token:
+Segments are encoded individually without leading-`▁` dummy prefix injection (`UnigramTokenizer::encode(seg, false)` in Rust), and hiragana readings are tokenized per character (`char_kana`) so lattice prefix scoring matches Python token-for-token:
 
 ```text
-[<s>] + (<Y_CTX> + sp.encode(ctx) if ctx) + [<Y_READ>] + sp.encode(reading) + [<Y_OUT>] + sp.encode(surface) + [</s>]
+[<s>] + (<Y_HIST> + sp.encode(hist) + <Y_SEP> if hist) + (<Y_CTX> + sp.encode(ctx) if ctx) + [<Y_READ>] + char_kana(reading) + [<Y_OUT>] + sp.encode(surface) + [</s>]
 ```
 
+- **Three-stage training pipeline**:
+  1. **Stage 1 (LM Pretraining)**: 6B-token Japanese language model pretraining.
+  2. **Stage 2 (K2K + LM-view Replay)**: 250M-example Kana-to-Kanji fine-tuning with position-aligned LM-view replay.
+  3. **Stage 3 (Natural-Distribution MWER)**: Minimum Word Error Rate listwise refinement over natural-distribution lattice pools.
 - **Prompt masking**: All tokens up to and including `<Y_OUT>` have label `-100` so cross-entropy loss is computed exclusively on `surface + [</s>]`.
-- **Context split**: 70% of extracted spans include up to 48 trailing characters of left context (`ctx`); 30% use empty context (`""`) so cold-start conversion without surrounding context stays sharp.
 - **RoPE permutation (`export_gguf.py`)**: HuggingFace Llama pairs `(d, d + head_dim // 2)` whereas `yaime-reranker` uses `LLAMA_ROPE_TYPE_NORM` adjacent pairs `(2i, 2i + 1)`. `export_gguf.py` permutes `blk.L.attn_q.weight` and `blk.L.attn_k.weight` rows via `(n_heads, 2, head_dim // 2, hidden) -> transpose(0, 2, 1, 3) -> reshape(n_heads * head_dim, hidden)`.
 
-## Colab Pro (A100 / L4) & Local Workflow
+## Colab / Local Workflow
 
-Open [`yaime_neural_converter_colab.ipynb`](yaime_neural_converter_colab.ipynb) in Google Colab Pro (A100 40GB/80GB or L4 24GB recommended), or run each stage directly:
+Open [`yaime_neural_converter_colab.ipynb`](yaime_neural_converter_colab.ipynb) in Google Colab (A100/L4 GPU recommended), or run each stage directly:
 
 ```bash
-# 1. Prepare clean-room JSONL corpus (train.jsonl / val.jsonl)
+# 1. Prepare JSONL corpus (train.jsonl / val.jsonl)
 python3 training/neural_converter/prepare_clean_corpus.py \
   --out-dir work/corpus \
   --max-fineweb-docs 250000 \
@@ -73,30 +72,38 @@ python3 training/neural_converter/prepare_clean_corpus.py \
 python3 training/neural_converter/train_converter.py \
   --train-jsonl work/corpus/train.jsonl \
   --val-jsonl work/corpus/val.jsonl \
-  --out-dir work/ckpt_small \
-  --preset small \
+  --out-dir work/ckpt_large \
+  --preset large \
   --steps 20000 \
   --batch-size 64
 
-# 3. Export GGUF v3 (Q8_0) for yaime-reranker
+# 3. Export GGUF v3 (Q4_K_M) for yaime-reranker
 python3 training/neural_converter/export_gguf.py \
-  --model-dir work/ckpt_small/final \
-  --out build/models/yaime-k2k-small-q8_0.gguf \
-  --quant q8_0
+  --model-dir work/ckpt_large/final \
+  --out build/models/yaime-k2k-large-q4_k_m.gguf \
+  --quant q4_k_m
 
 # 4. Compare baseline vs neural converter on YAIME eval suites
 cargo build --release -p yaime-cli
 node scripts/bench-neural-compare.mjs \
   --dict build/yaime.dict \
-  --reranker build/models/yaime-k2k-small-q8_0.gguf \
+  --reranker build/models/yaime-k2k-large-q4_k_m.gguf \
   --out-md build/bench-compare.md \
   --out-json build/bench-compare.json
 ```
 
 ## Standalone Pipeline Self-Check
 
-Verify notebook JSON validity, URL/license filtering, eval-leak rejection, RoPE permutation bijection math, and GGUF v3 `Q8_0` binary layout locally (no GPU or HuggingFace download required):
+Verify notebook JSON validity, URL/license filtering, eval-leak rejection, RoPE permutation bijection math, and GGUF v3 layout locally (no GPU or HuggingFace download required):
 
 ```bash
 python3 training/neural_converter/test_pipeline.py
+python3 -m unittest training/neural_converter/test_v8_pipeline.py training/neural_converter/test_tier3_corpus.py
 ```
+
+## Related Open-Source Work
+
+- [`azooKey`](https://azookey.com/) / [`Zenzai`](https://github.com/azooKey/AzooKeyKanaKanjiConverter) (`Miwa-Keita`) — compact local neural Kana-to-Kanji conversion.
+- [`Nagamochi`](https://huggingface.co/Miwa-Keita/nagamochi-v1-stage2) (`Miwa-Keita/nagamochi-v1-stage2`) — RWKV-7 history-learning neural Kana-to-Kanji model.
+- [`Meltype`](https://meltype.moe/) — modeless Japanese/English Windows IME integrating local Zenzai GGUF models.
+- [`ggml`](https://github.com/ggml-org/ggml) / [`llama.cpp`](https://github.com/ggml-org/llama.cpp) — GGUF container and K-quant specifications.

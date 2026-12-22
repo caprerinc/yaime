@@ -1,0 +1,42 @@
+name: Conversion Feedback
+description: Suggest a Japanese/English conversion, agent notation, or typo-fix improvement.
+title: "[Conversion] "
+labels: ["conversion"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please share only synthetic, non-sensitive examples. Do **not** paste private messages or credentials.
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      options:
+        - macOS
+        - Windows
+        - Both / Core Engine
+    validations:
+      required: true
+  - type: input
+    id: romaji
+    attributes:
+      label: Raw Romaji / Keystrokes
+      placeholder: e.g. githbudePRwokakuninsite
+    validations:
+      required: true
+  - type: input
+    id: actual
+    attributes:
+      label: Actual Output
+    validations:
+      required: true
+  - type: input
+    id: expected
+    attributes:
+      label: Expected Output
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Notes (context, app, or spacing preset)

@@ -1,6 +1,6 @@
 ﻿param(
     [string]$OutDir = "build\win-release",
-    [string]$Version = $(if ($env:YAIME_VERSION) { $env:YAIME_VERSION } else { "0.6.0" }),
+    [string]$Version = $(if ($env:YAIME_VERSION) { $env:YAIME_VERSION } else { "0.7.0" }),
     [string]$BuildNumber = $(if ($env:YAIME_BUILD_NUMBER) { $env:YAIME_BUILD_NUMBER } else { "1" }),
     [string]$DictPath = ""
 )
@@ -116,6 +116,8 @@ Copy-Item (Join-Path $WinRoot "assets\yaime.ico") (Join-Path $StageDir "yaime.ic
 Copy-Item (Join-Path $RepoRoot "LICENSE") (Join-Path $StageDir "LICENSE")
 Copy-Item (Join-Path $RepoRoot "NOTICE") (Join-Path $StageDir "NOTICE")
 Copy-Item (Join-Path $RepoRoot "THIRD_PARTY_LICENSES.md") (Join-Path $StageDir "THIRD_PARTY_LICENSES.md")
+Copy-Item (Join-Path $RepoRoot "models\ATTRIBUTION.md") (Join-Path $StageDir "ATTRIBUTION.md")
+Copy-Item (Join-Path $RepoRoot "models\LICENSE-CC-BY-SA-4.0.txt") (Join-Path $StageDir "LICENSE-CC-BY-SA-4.0.txt")
 
 $InstallerName = "YAIME-$Version-x64-setup.exe"
 $InstallerPath = Join-Path $OutPath $InstallerName
@@ -196,7 +198,7 @@ Compress-Archive -Path "$PortableDir\*" -DestinationPath $PortablePath -Compress
 
 $InstSha = (Get-FileHash -Path $InstallerPath -Algorithm SHA256).Hash.ToLower()
 $PortSha = (Get-FileHash -Path $PortablePath -Algorithm SHA256).Hash.ToLower()
-Set-Content -Path (Join-Path $OutPath "SHA256SUMS.txt") -Encoding Ascii -Value "$InstSha  $InstallerName`n$PortSha  $PortableName"
+[System.IO.File]::WriteAllText((Join-Path $OutPath "SHA256SUMS.txt"), "$InstSha  $InstallerName`n$PortSha  $PortableName`n", [System.Text.UTF8Encoding]::new($false))
 
 $SignScript = Join-Path $RepoRoot "scripts\sign-app-manifest.mjs"
 $LatestPath = Join-Path $OutPath "latest.json"

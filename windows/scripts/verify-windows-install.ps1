@@ -1,7 +1,7 @@
 ﻿param(
     [Parameter(Mandatory = $true)]
     [string]$InstallerPath,
-    [string]$Version = "0.6.0",
+    [string]$Version = "0.7.0",
     [string]$WinRoot = ""
 )
 
@@ -36,6 +36,8 @@ $RequiredFiles = @(
     "LICENSE",
     "NOTICE",
     "THIRD_PARTY_LICENSES.md",
+    "ATTRIBUTION.md",
+    "LICENSE-CC-BY-SA-4.0.txt",
     "Uninstall.exe"
 )
 foreach ($f in $RequiredFiles) {

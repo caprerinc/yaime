@@ -487,8 +487,6 @@ def export_hf_to_gguf(
     hist_max_tokens: int = 96,
     release_strict: bool = False,
 ) -> None:
-    import numpy as np
-
     if release_strict:
         missing_flags: list[str] = []
         if fusion_beta is None:
@@ -506,6 +504,8 @@ def export_hf_to_gguf(
 
     if attribution_md_path is not None:
         verify_attribution_consistency(datasets, attribution_md_path)
+
+    import numpy as np
 
     cfg = json.loads((model_dir / "config.json").read_text(encoding="utf-8"))
     sp_path = model_dir / "sp.model"

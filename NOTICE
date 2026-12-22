@@ -13,81 +13,90 @@ THIRD_PARTY_LICENSES.md.
 
 1. Dictionaries & Lexical Data
    - Google Mozc Open-Source Dictionary (dictionary_oss)
-     Copyright 2010-2026 Google Inc. — BSD-3-Clause
+     Copyright 2010-2018, Google Inc. All rights reserved. — BSD-3-Clause
      https://github.com/google/mozc
    - IPAdic (mecab-ipadic-2.7.0-20070801, included via Mozc dictionary_oss)
-     Copyright 2000-2003 Nara Institute of Science and Technology (NAIST)
-     and ICOT Free Software
+     Copyright 2000, 2001, 2002, 2003 Nara Institute of Science and Technology
+     (NAIST) and ICOT Free Software
+     https://taku910.github.io/mecab/
    - Okinawa Dictionary (included via Mozc dictionary_oss)
      Public Domain
+     https://github.com/google/mozc/tree/master/src/data/dictionary_oss
    - SCOWL / English Speller Database (ESDB)
-     Kevin Atkinson / Alan Beale — permissive license (see THIRD_PARTY_LICENSES.md)
+     Copyright 2000-2026 by Kevin Atkinson; 12dicts/ENABLE2K by Alan Beale
+     permissive license (see THIRD_PARTY_LICENSES.md)
+     https://github.com/en-wl/wordlist
 
 2. Neural Context Reranker & GGUF Format
-   - KazumaNaka/nazuna (nazuna-xsmall) — Apache-2.0
+   - KazumaNaka/nazuna (nazuna-xsmall, unmodified Apache-2.0 reranker weights)
      https://huggingface.co/KazumaNaka/nazuna
      See THIRD_PARTY_LICENSES.md for the verbatim upstream NOTICE.
    - ggml / llama.cpp — MIT
-     Clean-room pure-Rust parser and quantization block layouts in
-     crates/yaime-reranker follow the public GGUF and K-quant specification.
+     Pure-Rust parser and quantization block layouts in crates/yaime-reranker
+     implement the public GGUF and K-quant specification.
+     https://github.com/ggml-org/ggml
+     https://github.com/ggml-org/llama.cpp
 
 3. Neural Kana-to-Kanji Training Datasets & NLP Tooling
-   a. Permissive Datasets & Tooling
+   a. Shipped v0.7.0 Converter Model (CC BY-SA 4.0 Track, separate from Apache-2.0 source code)
+      - Japanese Wikipedia (wikimedia/wikipedia, 20231101.ja dump, 2023-11-01)
+        © Wikipedia contributors — CC BY-SA 4.0
+        https://ja.wikipedia.org/ / https://huggingface.co/datasets/wikimedia/wikipedia
+        https://creativecommons.org/licenses/by-sa/4.0/
       - HuggingFaceFW/fineweb-2 (jpn_Jpan) — ODC-By 1.0
-        Contains information from a database made available under the
-        Open Data Commons Attribution License (ODC-By) v1.0.
         https://huggingface.co/datasets/HuggingFaceFW/fineweb-2
         https://opendatacommons.org/licenses/by/1-0/
-        Based on Common Crawl data. Wikimedia/Wikipedia domains are always
-        excluded from FineWeb-2 prior to training.
-      - epfml/FineWeb2-HQ (jpn_Jpan) — ODC-By 1.0
-        Contains information from a database made available under the
-        Open Data Commons Attribution License (ODC-By) v1.0.
-        https://huggingface.co/datasets/epfml/FineWeb2-HQ
-        https://opendatacommons.org/licenses/by/1-0/
-        Based on Common Crawl data.
-      - hotchpotch/fineweb-2-edu-japanese — ODC-By 1.0
-        Contains information from a database made available under the
-        Open Data Commons Attribution License (ODC-By) v1.0.
-        https://huggingface.co/datasets/hotchpotch/fineweb-2-edu-japanese
-        https://opendatacommons.org/licenses/by/1-0/
-        Based on Common Crawl data.
-      - nlp-waseda/e_gov (modern Japanese statutes) — CC BY 4.0
-        Source: e-Gov Law Search (Digital Agency of Japan, PDL1.0 compatible).
-        https://huggingface.co/datasets/nlp-waseda/e_gov
-        https://creativecommons.org/licenses/by/4.0/
+        Based on Common Crawl data. Wikimedia/Wikipedia domains are excluded
+        from FineWeb-2 prior to training.
       - globis-university/aozorabunko-clean — CC BY 4.0
         Derived from Aozora Bunko (public domain works); filtered strictly
         to modern orthography (新字新仮名) entries only.
         https://huggingface.co/datasets/globis-university/aozorabunko-clean
         https://creativecommons.org/licenses/by/4.0/
-      - SudachiPy / SudachiDict (Works Applications Co., Ltd.) — Apache-2.0
-        (training-time morphological analysis tool; not bundled in binaries)
-      - SentencePiece (Google LLC) — Apache-2.0
+      Shipped with models/ATTRIBUTION.md and models/LICENSE-CC-BY-SA-4.0.txt.
+      Core engine source code, base dictionaries, and community packs remain
+      under their permissive licenses and do not include Wikipedia text.
 
-   b. CC BY-SA 4.0 Model Track (Separate from Apache-2.0 Source Code)
-      - Japanese Wikipedia (wikimedia/wikipedia, 20231101.ja dump, 2023-11-01)
-        © Wikipedia contributors — CC BY-SA 4.0
-        https://ja.wikipedia.org/
-        https://creativecommons.org/licenses/by-sa/4.0/
+   b. Additional Datasets & Tooling Supported by training/neural_converter/
+      (Not included in shipped v0.7.0 weights)
+      - epfml/FineWeb2-HQ (jpn_Jpan) — ODC-By 1.0
+        https://huggingface.co/datasets/epfml/FineWeb2-HQ
+        https://opendatacommons.org/licenses/by/1-0/
+      - hotchpotch/fineweb-2-edu-japanese — ODC-By 1.0
+        https://huggingface.co/datasets/hotchpotch/fineweb-2-edu-japanese
+        https://opendatacommons.org/licenses/by/1-0/
+      - nlp-waseda/e_gov (modern Japanese statutes) — CC BY 4.0
+        Source: e-Gov Law Search (Digital Agency of Japan, PDL1.0 compatible).
+        https://huggingface.co/datasets/nlp-waseda/e_gov
+        https://creativecommons.org/licenses/by/4.0/
       - MDN Web Docs Japanese (mdn/translated-content, files/ja)
         © Mozilla Contributors — CC BY-SA 2.5 (adapted under CC BY-SA 4.0 per
         Section 4(b); code samples are CC0).
         https://github.com/mdn/translated-content
         https://creativecommons.org/licenses/by-sa/4.0/
-        Used only for explicitly tagged CC-BY-SA-4.0 model weights (and their
-        embedded tokenizers), shipped with models/ATTRIBUTION.md and
-        models/LICENSE-CC-BY-SA-4.0.txt. Core engine source code, base
-        dictionaries, and community packs remain under their permissive
-        licenses and do not include Wikipedia or MDN text.
+      - SudachiPy / SudachiDict (Works Applications Co., Ltd.) — Apache-2.0
+        (training-time morphological analysis tool; not bundled in binaries)
+        https://github.com/WorksApplications/Sudachi
+        https://github.com/WorksApplications/SudachiDict
+      - SentencePiece (Google LLC) — Apache-2.0
+        https://github.com/google/sentencepiece
 
-4. Prior-Art & Ecosystem Acknowledgments
-   YAIME is an independent clean-room implementation written in Rust, Swift,
-   and Win32/TSF. It is not affiliated with, endorsed by, or derived from
-   proprietary source code or weights of the projects below, and respectfully
-   acknowledges their pioneering work in Japanese and bilingual input methods:
-   - azooKey / Zenzai (Miwa-Keita/zenz)
-   - Google Japanese Input / Mozc
+4. Related Projects & Acknowledgments
+   YAIME is an independent implementation written in Rust, Swift, and Win32/TSF.
+   It does not reuse proprietary or GPL/copyleft source code (including GPL SKK
+   implementations), nor external IME neural model weights or datasets (with the
+   explicit exception of the unmodified Apache-2.0 KazumaNaka/nazuna reranker
+   noted in Section 2). It is not affiliated with or endorsed by the projects
+   or organizations below:
+   - azooKey (https://azookey.com/, https://github.com/azooKey/azooKey-Desktop)
+   - Zenzai / AzooKeyKanaKanjiConverter (https://github.com/azooKey/AzooKeyKanaKanjiConverter,
+     https://huggingface.co/Miwa-Keita)
+   - Nagamochi (https://huggingface.co/Miwa-Keita/nagamochi-v1-stage2)
+   - Meltype (https://meltype.moe/)
+   - Google Japanese Input / Mozc (https://github.com/google/mozc)
    - SKK / macSKK / AquaSKK / CorvusSKK
-   - ATOK (JustSystems)
-   - Apple Japanese Input
+     (https://github.com/skk-dev/ddskk, https://github.com/mtgto/macSKK,
+     https://github.com/codefirst/aquaskk, https://github.com/nathancorvussolis/corvusskk)
+   - ATOK (JustSystems, https://www.atok.com/)
+   - Apple Japanese Input (https://support.apple.com/guide/japanese-input-method/welcome/mac)
+   - SymSpell (Wolf Garbe, https://github.com/wolfgarbe/SymSpell)

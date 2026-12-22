@@ -5,7 +5,7 @@ MACOS_BIN_DIR := $(CONTENTS_DIR)/MacOS
 RESOURCES_DIR := $(CONTENTS_DIR)/Resources
 INSTALL_DIR := $(HOME)/Library/Input Methods
 
-CARGO := $(shell if [ -x "$(HOME)/.cargo/bin/cargo" ]; then echo "$(HOME)/.cargo/bin/cargo"; else command -v cargo; fi)
+CARGO := $(shell if [ -x "$(HOME)/.cargo/bin/cargo" ]; then echo "$(HOME)/.cargo/bin/cargo"; elif [ -x "/opt/homebrew/opt/rustup/bin/cargo" ]; then echo "/opt/homebrew/opt/rustup/bin/cargo"; else command -v cargo; fi)
 SWIFTC := /usr/bin/swiftc
 CODESIGN := /usr/bin/codesign
 
@@ -56,8 +56,8 @@ $(SAFE_IMK_OBJ): macos/Sources/YaimeSafeIMK.m macos/Sources/YaimeSafeIMK.h
 	@mkdir -p build
 	"$(CLANG)" -fobjc-arc -O2 -target $(SWIFT_TARGET) -fmodules -c macos/Sources/YaimeSafeIMK.m -o "$(SAFE_IMK_OBJ)"
 
-bundle: rust $(SAFE_IMK_OBJ) $(DICT_BIN) $(SWIFT_SOURCES) macos/Sources/YaimeBridging.h data/base_dict_version.txt macos/Resources/Info.plist macos/Resources/YAIME.entitlements macos/Resources/YAIMEIcon.pdf macos/Resources/YAIME.icns macos/Resources/YAIME.icon/icon.json macos/Resources/YAIME.icon/Assets/yaime-glyph.svg macos/Resources/ja.lproj/InfoPlist.strings
-	@mkdir -p "$(MACOS_BIN_DIR)" "$(RESOURCES_DIR)/ja.lproj"
+bundle: rust $(SAFE_IMK_OBJ) $(DICT_BIN) $(SWIFT_SOURCES) macos/Sources/YaimeBridging.h data/base_dict_version.txt macos/Resources/Info.plist macos/Resources/YAIME.entitlements macos/Resources/YAIMEIcon.pdf macos/Resources/YAIME.icns macos/Resources/YAIME.icon/icon.json macos/Resources/YAIME.icon/Assets/yaime-glyph.svg macos/Resources/ja.lproj/InfoPlist.strings models/ATTRIBUTION.md models/LICENSE-CC-BY-SA-4.0.txt
+	@mkdir -p "$(MACOS_BIN_DIR)" "$(RESOURCES_DIR)/ja.lproj" "$(RESOURCES_DIR)/models"
 	"$(SWIFTC)" \
 		-O \
 		-swift-version 5 \
@@ -128,6 +128,8 @@ bundle: rust $(SAFE_IMK_OBJ) $(DICT_BIN) $(SWIFT_SOURCES) macos/Sources/YaimeBri
 	cp LICENSE "$(RESOURCES_DIR)/LICENSE"
 	cp NOTICE "$(RESOURCES_DIR)/NOTICE"
 	cp THIRD_PARTY_LICENSES.md "$(RESOURCES_DIR)/THIRD_PARTY_LICENSES.md"
+	cp models/ATTRIBUTION.md "$(RESOURCES_DIR)/models/ATTRIBUTION.md"
+	cp models/LICENSE-CC-BY-SA-4.0.txt "$(RESOURCES_DIR)/models/LICENSE-CC-BY-SA-4.0.txt"
 	@SIGN_ID="$(YAIME_CODESIGN_IDENTITY)"; \
 	AUTO_SIGN=0; \
 	if [ -z "$$SIGN_ID" ] || [ "$$SIGN_ID" = "auto" ]; then \

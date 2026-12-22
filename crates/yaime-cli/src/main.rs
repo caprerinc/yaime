@@ -163,7 +163,7 @@ fn main() {
             let dict_path = parse_flag(&args[2..], "--dict");
             let overlay_path = parse_flag(&args[2..], "--overlay");
             let out_path = parse_flag(&args[2..], "--out")
-                .unwrap_or_else(|| PathBuf::from("dict_api/public/demo-frames.json"));
+                .unwrap_or_else(|| PathBuf::from("build/demo-frames.json"));
             let code = run_demo_frames(
                 dict_path.as_deref(),
                 overlay_path.as_deref(),

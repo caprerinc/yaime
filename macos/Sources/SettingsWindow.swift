@@ -1360,6 +1360,13 @@ struct SettingsContentView: View {
                     .disabled(dictStatus.isChecking)
                     Spacer()
                 }
+                Text("かな漢字変換モデル重みは CC BY-SA 4.0（同梱 models/ATTRIBUTION.md 参照）、リランキング重み（Nazuna-xsmall）は Apache-2.0 です。")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if let url = URL(string: "https://yaime.caprer.co.jp/licenses/#neural-converter") {
+                    Link("モデルのライセンスと帰属表示", destination: url)
+                        .font(.caption)
+                }
             }
 
             Section("最近の変換履歴・改善要望（ローカル RAM のみ・手動送信）") {

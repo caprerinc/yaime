@@ -105,6 +105,8 @@ Section "YAIME Core & Windows TSF" SecCore
     File "${STAGE_DIR}\LICENSE"
     File "${STAGE_DIR}\NOTICE"
     File "${STAGE_DIR}\THIRD_PARTY_LICENSES.md"
+    File "${STAGE_DIR}\ATTRIBUTION.md"
+    File "${STAGE_DIR}\LICENSE-CC-BY-SA-4.0.txt"
     ${If} ${Errors}
       RMDir /r "$INSTDIR\.staging-${YAIME_VERSION}"
       SetErrorLevel 1
@@ -127,6 +129,10 @@ Section "YAIME Core & Windows TSF" SecCore
       Rename "$INSTDIR\NOTICE" "$INSTDIR\NOTICE.$BackupSuffix"
     IfFileExists "$INSTDIR\THIRD_PARTY_LICENSES.md" 0 +2
       Rename "$INSTDIR\THIRD_PARTY_LICENSES.md" "$INSTDIR\THIRD_PARTY_LICENSES.md.$BackupSuffix"
+    IfFileExists "$INSTDIR\ATTRIBUTION.md" 0 +2
+      Rename "$INSTDIR\ATTRIBUTION.md" "$INSTDIR\ATTRIBUTION.md.$BackupSuffix"
+    IfFileExists "$INSTDIR\LICENSE-CC-BY-SA-4.0.txt" 0 +2
+      Rename "$INSTDIR\LICENSE-CC-BY-SA-4.0.txt" "$INSTDIR\LICENSE-CC-BY-SA-4.0.txt.$BackupSuffix"
     ${If} ${Errors}
       Goto rollback_update
     ${EndIf}
@@ -139,6 +145,8 @@ Section "YAIME Core & Windows TSF" SecCore
     Rename "$INSTDIR\.staging-${YAIME_VERSION}\LICENSE" "$INSTDIR\LICENSE"
     Rename "$INSTDIR\.staging-${YAIME_VERSION}\NOTICE" "$INSTDIR\NOTICE"
     Rename "$INSTDIR\.staging-${YAIME_VERSION}\THIRD_PARTY_LICENSES.md" "$INSTDIR\THIRD_PARTY_LICENSES.md"
+    Rename "$INSTDIR\.staging-${YAIME_VERSION}\ATTRIBUTION.md" "$INSTDIR\ATTRIBUTION.md"
+    Rename "$INSTDIR\.staging-${YAIME_VERSION}\LICENSE-CC-BY-SA-4.0.txt" "$INSTDIR\LICENSE-CC-BY-SA-4.0.txt"
     ${If} ${Errors}
       Goto rollback_update
     ${EndIf}
@@ -157,6 +165,8 @@ Section "YAIME Core & Windows TSF" SecCore
     Delete /REBOOTOK "$INSTDIR\LICENSE.$BackupSuffix"
     Delete /REBOOTOK "$INSTDIR\NOTICE.$BackupSuffix"
     Delete /REBOOTOK "$INSTDIR\THIRD_PARTY_LICENSES.md.$BackupSuffix"
+    Delete /REBOOTOK "$INSTDIR\ATTRIBUTION.md.$BackupSuffix"
+    Delete /REBOOTOK "$INSTDIR\LICENSE-CC-BY-SA-4.0.txt.$BackupSuffix"
     RMDir /r "$INSTDIR\.staging-${YAIME_VERSION}"
     Goto write_metadata
 
@@ -183,6 +193,12 @@ Section "YAIME Core & Windows TSF" SecCore
     IfFileExists "$INSTDIR\THIRD_PARTY_LICENSES.md.$BackupSuffix" 0 +3
       Delete "$INSTDIR\THIRD_PARTY_LICENSES.md"
       Rename "$INSTDIR\THIRD_PARTY_LICENSES.md.$BackupSuffix" "$INSTDIR\THIRD_PARTY_LICENSES.md"
+    IfFileExists "$INSTDIR\ATTRIBUTION.md.$BackupSuffix" 0 +3
+      Delete "$INSTDIR\ATTRIBUTION.md"
+      Rename "$INSTDIR\ATTRIBUTION.md.$BackupSuffix" "$INSTDIR\ATTRIBUTION.md"
+    IfFileExists "$INSTDIR\LICENSE-CC-BY-SA-4.0.txt.$BackupSuffix" 0 +3
+      Delete "$INSTDIR\LICENSE-CC-BY-SA-4.0.txt"
+      Rename "$INSTDIR\LICENSE-CC-BY-SA-4.0.txt.$BackupSuffix" "$INSTDIR\LICENSE-CC-BY-SA-4.0.txt"
     RMDir /r "$INSTDIR\.staging-${YAIME_VERSION}"
     SetErrorLevel 1
     Abort "更新に失敗したため旧バージョンにロールバックしました。"
@@ -197,6 +213,8 @@ Section "YAIME Core & Windows TSF" SecCore
     File "${STAGE_DIR}\LICENSE"
     File "${STAGE_DIR}\NOTICE"
     File "${STAGE_DIR}\THIRD_PARTY_LICENSES.md"
+    File "${STAGE_DIR}\ATTRIBUTION.md"
+    File "${STAGE_DIR}\LICENSE-CC-BY-SA-4.0.txt"
     ${If} ${Errors}
       SetErrorLevel 1
       Abort "ファイルの展開に失敗しました。"
@@ -250,6 +268,8 @@ Section "Uninstall"
   Delete "$INSTDIR\LICENSE"
   Delete "$INSTDIR\NOTICE"
   Delete "$INSTDIR\THIRD_PARTY_LICENSES.md"
+  Delete "$INSTDIR\ATTRIBUTION.md"
+  Delete "$INSTDIR\LICENSE-CC-BY-SA-4.0.txt"
   Delete /REBOOTOK "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
 SectionEnd

@@ -27,7 +27,9 @@ for required in \
   "$app/Contents/Resources/yaime.dict" \
   "$app/Contents/Resources/LICENSE" \
   "$app/Contents/Resources/NOTICE" \
-  "$app/Contents/Resources/THIRD_PARTY_LICENSES.md"
+  "$app/Contents/Resources/THIRD_PARTY_LICENSES.md" \
+  "$app/Contents/Resources/models/ATTRIBUTION.md" \
+  "$app/Contents/Resources/models/LICENSE-CC-BY-SA-4.0.txt"
 do
   if [ ! -s "$required" ]; then
     echo "FAILED: required bundle resource missing or empty: $required" >&2

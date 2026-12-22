@@ -1,0 +1,49 @@
+name: Bug Report
+description: Report a crash, installation issue, or unexpected behavior in YAIME.
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting an issue. **Please do not include passwords, API keys, private messages, or personal information.**
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      options:
+        - macOS (Apple Silicon)
+        - Windows 10/11 (x64)
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: YAIME Version
+      placeholder: e.g. 0.7.0 (build 17)
+    validations:
+      required: true
+  - type: input
+    id: app
+    attributes:
+      label: Target Application
+      placeholder: e.g. Terminal, VS Code, Safari, Chrome, Notepad
+  - type: textarea
+    id: steps
+    attributes:
+      label: Reproduction Steps
+      description: Include romaji keystrokes if relevant (use synthetic text, not private text).
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs Actual Behavior
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Additional Context / Logs (optional)
+      render: text

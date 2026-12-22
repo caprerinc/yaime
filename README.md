@@ -1,17 +1,45 @@
 # YAIME (Yet Another IME)
 
-**YAIME** is an open-source, modeless Japanese/English Input Method Editor designed for developers and bilingual writers. An OS-agnostic Rust engine solves a unified Japanese–English Viterbi lattice in under a millisecond with WYSIWYG safety, optionally enhanced by a clean-room pure-Rust GGUF neural converter and context reranker. Native frontends ship for **macOS** (`InputMethodKit` + SwiftUI) and **Windows** (`Text Services Framework` COM DLL + tray settings).
+[![CI](https://github.com/caprerinc/yaime/actions/workflows/ci.yml/badge.svg)](https://github.com/caprerinc/yaime/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/caprerinc/yaime)](https://github.com/caprerinc/yaime/releases/latest)
+
+**YAIME** is an open-source, modeless Japanese/English Input Method Editor designed for developers and bilingual writers. An OS-agnostic Rust engine solves a unified Japanese–English Viterbi lattice in under a millisecond on Apple Silicon (lattice-only CLI measurement: `p50 = 72 µs`, `p95 = 712 µs` across the 419-sentence public evaluation suite), optionally enhanced by local pure-Rust GGUF neural conversion and context reranking. Native frontends ship for **macOS** (`InputMethodKit` + SwiftUI) and **Windows** (`Text Services Framework` COM DLL + tray settings).
+
+Website: [https://yaime.caprer.co.jp/](https://yaime.caprer.co.jp/)
+
+## Install
+
+### macOS (Apple Silicon / macOS 14+)
+
+```bash
+brew install --cask caprerinc/tap/yaime
+```
+
+Or download the notarized `.pkg` / `.dmg` from [GitHub Releases](https://github.com/caprerinc/yaime/releases/latest) or [yaime.caprer.co.jp](https://yaime.caprer.co.jp/).
+
+After your first install, log out and log back in, then add **YAIME（日英自動）** under **System Settings → Keyboard → Input Sources → Edit… → Japanese**. Subsequent upgrades via `brew upgrade --cask yaime` register automatically without logging out.
+
+### Windows 10 / 11 (x64 — Preview)
+
+Download `YAIME-*-x64-setup.exe` or `YAIME-*-x64-portable.zip` from [GitHub Releases](https://github.com/caprerinc/yaime/releases/latest) or [yaime.caprer.co.jp/windows/](https://yaime.caprer.co.jp/windows/).
+
+- Windows builds are currently **preview releases prior to OSS code signing** (SmartScreen may show an unknown publisher warning; choose *More info → Run anyway*).
+- CI verifies COM/TSF smoke tests, silent install, locked `/UPDATE`, and uninstall on `windows-latest`.
+- Optional local neural conversion and context reranking (`converter_v2` GGUF) is supported in v0.7.0.
 
 ## Key Features
 
-- **Unified Bilingual Lattice (Modeless JA/EN)**: Evaluates Japanese morphemes (Mozc `dictionary_oss` + connection matrix) alongside English words (SCOWL + developer glossary) and code identifiers (`./path`, `camelCase`, `snake_case`, `100ms`, `PR`) in a single Viterbi + A\* N-best pass.
-- **Pure-Rust Neural Kana-to-Kanji Converter & Reranker**: Runs quantized GGUF Transformer models locally via `crates/yaime-reranker` with zero C/C++ or `llama.cpp` runtime dependencies. Trained cleanly from scratch in `training/neural_converter/` without third-party model weights or proprietary datasets (`ODC-By 1.0` / `CC-BY 4.0` baseline track, plus `CC-BY-SA 4.0` Wikipedia-augmented model track; core engine code remains `Apache-2.0`).
+- **Unified Bilingual Lattice (Modeless JA/EN)**: Evaluates Japanese morphemes ([Mozc `dictionary_oss`](https://github.com/google/mozc) + connection matrix) alongside English words ([SCOWL](https://github.com/en-wl/wordlist) + developer glossary) and code identifiers (`./path`, `camelCase`, `snake_case`, `100ms`, `PR`) in a single Viterbi + A\* N-best pass.
+- **Pure-Rust Neural Kana-to-Kanji Converter & Reranker**: Runs quantized GGUF Transformer models locally via `crates/yaime-reranker` with zero C/C++ or `llama.cpp` runtime dependencies.
+  - Kana-to-Kanji converter weights (`converter_v2`, `CC-BY-SA 4.0`) are trained from scratch in `training/neural_converter/`.
+  - Optional context reranking (`reranker`, `Apache-2.0`) uses unmodified [`KazumaNaka/nazuna`](https://huggingface.co/KazumaNaka/nazuna) (`nazuna-xsmall`).
 - **ASCII-First Code-Safe Mode**: Detects editors/terminals and protects code syntax, paths, CLI flags, and identifiers from unwanted conversion.
 - **English Space Continuation**: When the top incremental conversion is English (`hello`, `make`, `git`), pressing `Space` appends a space so you can continue English phrases (`hello world`, `make install`, `git commit -m`) without toggling modes. Use `Tab` / `↓` / `F6` to view or switch to kana candidates.
 - **Surrounding-Context Auto-Spacing**: Automatically inserts half-width spaces between Japanese text and Latin words/numbers (`今日は GitHub で 3 件 review した`, `「GitHub」を使う。`) using safe surrounding-text inspection.
 - **Three-Layer Typo Correction**:
   1. Romaji keystroke repair (adjacent consonant/vowel transpositions, key-bounce collapse).
-  2. SymSpell Damerau–Levenshtein distance-1 English spelling repair (`githbu` → `GitHub`, `typscript` → `TypeScript`).
+  2. Distance-1 English spelling repair inspired by [SymSpell](https://github.com/wolfgarbe/SymSpell) (`githbu` → `GitHub`, `typscript` → `TypeScript`).
   3. Japanese misreading & orthography correction (`ふいんき` → `雰囲気`, `〜づつ` → `〜ずつ`).
 - **Opt-In Local Ghost Autosuggest & Learning**: Floating-chip phrase suggestions learned strictly from local committed history (default OFF; never injects unconfirmed text into app marked text) plus time-decayed atomic user learning.
 - **Project & Community Packs**: Curated, non-interfering `CC0-1.0` / `MIT` domain vocabulary packs (`packs/`) verified by CI non-interference gates.
@@ -19,7 +47,7 @@
 
 ## Workspace Layout
 
-- `crates/yaime-dict/` — Binary dictionary compiler (`yaime-dict-builder`), `memmap2` reader, SymSpell index, atomic user dictionary, phrase store & learning store.
+- `crates/yaime-dict/` — Binary dictionary compiler (`yaime-dict-builder`), `memmap2` reader, SymSpell-style index, atomic user dictionary, phrase store & learning store.
 - `crates/yaime-spacing/` — Surrounding-context aware CJK–Latin spacing formatter.
 - `crates/yaime-lattice/` — Romaji parser, code/number tokenizer, bilingual lattice, A\* N-best decoder, and `AsyncReranker` extension trait.
 - `crates/yaime-reranker/` — Pure-Rust GGUF Transformer neural context reranker and Kana-to-Kanji converter.
@@ -27,51 +55,80 @@
 - `crates/yaime-ffi/` & `include/yaime_core.h` — C ABI layer for native frontends.
 - `crates/yaime-cli/` — Interactive `repl`, automated `bench` runner, and pack/pool verification utilities.
 - `macos/` — Native macOS `InputMethodKit` + SwiftUI candidate panel, ghost chip, updater & settings UI.
-- `windows/` — Native Windows `Text Services Framework` (TSF) COM DLL, tray settings app & NSIS installer.
+- `windows/` — Native Windows `Text Services Framework` (TSF) COM DLL, tray settings app & [NSIS](https://nsis.sourceforge.io/Main_Page) installer.
 - `packs/` — Opt-in community/domain vocabulary packs (`CC0-1.0` / `MIT`).
-- `training/neural_converter/` — Clean-room Kana-to-Kanji corpus preparation, training, evaluation & GGUF export scripts.
+- `training/neural_converter/` — Kana-to-Kanji corpus preparation, training, evaluation & GGUF export scripts.
 
-## Build, Benchmark & Install
+## Build from Source
+
+### Prerequisites
+- Rust toolchain (stable) with `clippy`
+- Node.js, `git`, `curl`, and `python3` (`make dicts` downloads pinned upstream dictionaries from GitHub)
+- macOS: macOS 14+ with Xcode Command Line Tools (`swiftc`)
+- Windows: MSVC (`x86_64-pc-windows-msvc`) + [NSIS](https://nsis.sourceforge.io/Main_Page) (`makensis`), or MinGW cross-toolchain (`windows/scripts/build-windows-cross.sh`)
+
+### macOS / Core CLI
 
 ```bash
 # 1. Fetch permissive upstream dictionaries (Mozc dictionary_oss + SCOWL) & build build/yaime.dict
 make dicts
 
-# 2. Run workspace tests, clippy, and evaluation benchmark
-cargo test --workspace
-cargo clippy --workspace --all-targets -- -D warnings
-make bench
+# 2. Run workspace tests and clippy
+cargo test --workspace --locked
+cargo clippy --workspace --all-targets --locked -- -D warnings
 
-# 3. Try interactive CLI REPL
+# 3. Reproduce the 419-sentence public lattice-only benchmark
+cargo build --release -p yaime-cli --locked
+cat data/eval_corpus.tsv data/heldout_eval.tsv data/agent_notation.tsv data/code_safe_eval.tsv > /tmp/yaime-pub-419.tsv
+./target/release/yaime-cli bench --dict build/yaime.dict --overlay data/overlay_dict.json --corpus /tmp/yaime-pub-419.tsv --allow-fail
+rm -f /tmp/yaime-pub-419.tsv
+
+# 4. Try interactive CLI REPL or build/install macOS bundle
 make repl
-
-# 4. Build macOS app bundle (build/YAIME.app) and install to ~/Library/Input Methods/
 make install
 ```
 
-After the first `make install` on macOS, log out and log back in, then add **YAIME（日英自動）** under **System Settings → Keyboard → Input Sources → Edit… → Japanese**. Subsequent updates can be applied with `make reload`.
+### Windows (TSF DLL + Settings + NSIS Installer)
+
+```powershell
+# Run tests and clippy
+cd windows
+cargo test --workspace --locked
+cargo clippy --workspace --all-targets --locked -- -D warnings
+
+# Build installer & portable ZIP (requires build/yaime.dict)
+pwsh -File scripts/build-windows.ps1 -Version "0.7.0" -BuildNumber "1" -DictPath "..\build\yaime.dict"
+```
+
+### Optional Neural Model Weights
+
+Prebuilt GGUF model assets (including `yaime-k2k-large-p2-s3-mwer-wiki-ccbysa-q4_k_m.gguf`) are attached to [GitHub Releases](https://github.com/caprerinc/yaime/releases/latest) and synced automatically via the Settings app. You can also test a local model file via `yaime-cli bench --reranker path/to/model.gguf`.
+
+### Forks & Update Endpoints
+
+Official builds check `https://yaime.caprer.co.jp/` and verify signatures with Caprer Inc.'s Ed25519 public keys. If you distribute a fork, override `YAIME_DICT_MANIFEST_URL`, `YAIME_DICT_PUBLIC_KEY`, `YAIME_APP_UPDATE_URL`, and `YAIME_APP_UPDATE_PUBLIC_KEY` at build time (see [CONTRIBUTING.md](CONTRIBUTING.md)).
 
 ## Contributing & Security
 
-- Please read [CONTRIBUTING.md](CONTRIBUTING.md) before submitting pull requests (and [packs/CONTRIBUTING.md](packs/CONTRIBUTING.md) for dictionary pack PRs).
-- Please review [SECURITY.md](SECURITY.md) for privacy guarantees and vulnerability reporting instructions.
+- Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening pull requests (and [packs/CONTRIBUTING.md](packs/CONTRIBUTING.md) for dictionary pack PRs).
+- Review [SECURITY.md](SECURITY.md) for privacy details and vulnerability reporting.
+- Participation is governed by [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
 
 ## License
 
-YAIME source code is licensed under the [Apache License, Version 2.0](LICENSE). Bundled base dictionaries remain under their respective upstream permissive licenses (Mozc `dictionary_oss` BSD-3-Clause, IPAdic NAIST/ICOT, Okinawa Dictionary Public Domain, and SCOWL; see [NOTICE](NOTICE) and [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)).
+YAIME source code is licensed under the [Apache License, Version 2.0](LICENSE). Bundled base dictionaries remain under their respective upstream permissive licenses ([Mozc `dictionary_oss`](https://github.com/google/mozc) `BSD-3-Clause`, [IPAdic](https://taku910.github.io/mecab/) `NAIST-2003 / ICOT Free Software`, [Okinawa Dictionary](https://github.com/google/mozc/tree/master/src/data/dictionary_oss) `Public Domain`, and [SCOWL](https://github.com/en-wl/wordlist); see [NOTICE](NOTICE) and [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)).
 
-Neural model weights are distributed separately from the Apache-2.0 source code in two explicitly tagged tracks:
-- **Permissive baseline track**: Trained on `HuggingFaceFW/fineweb-2` (`ODC-By 1.0`, Wikimedia/Wikipedia domains excluded) and `globis-university/aozorabunko-clean` (`CC-BY 4.0`).
-- **Wikipedia-augmented track (`CC-BY-SA 4.0`)**: Trained with Japanese Wikipedia (`wikimedia/wikipedia`, `20231101.ja`) in addition to the datasets above, shipped alongside [models/ATTRIBUTION.md](models/ATTRIBUTION.md) and [models/LICENSE-CC-BY-SA-4.0.txt](models/LICENSE-CC-BY-SA-4.0.txt).
+Neural model weights are distributed separately from the Apache-2.0 source code:
+- **Shipped v0.7.0 converter (`converter_v2`, `CC-BY-SA 4.0`)**: Trained from scratch on **3 datasets** — [`HuggingFaceFW/fineweb-2`](https://huggingface.co/datasets/HuggingFaceFW/fineweb-2) (`ODC-By 1.0`, Wikimedia domains excluded), [`globis-university/aozorabunko-clean`](https://huggingface.co/datasets/globis-university/aozorabunko-clean) (`CC-BY 4.0`, `新字新仮名` only), and Japanese Wikipedia ([`wikimedia/wikipedia`](https://huggingface.co/datasets/wikimedia/wikipedia), `20231101.ja`, `CC-BY-SA 4.0`). Shipped alongside [models/ATTRIBUTION.md](models/ATTRIBUTION.md) and [models/LICENSE-CC-BY-SA-4.0.txt](models/LICENSE-CC-BY-SA-4.0.txt).
+- **Optional context reranker (`reranker`, `Apache-2.0`)**: Unmodified [`KazumaNaka/nazuna`](https://huggingface.co/KazumaNaka/nazuna) (`nazuna-xsmall`).
+- **Additional datasets supported by `training/neural_converter/` (not in v0.7.0 shipped weights)**: [`epfml/FineWeb2-HQ`](https://huggingface.co/datasets/epfml/FineWeb2-HQ), [`hotchpotch/fineweb-2-edu-japanese`](https://huggingface.co/datasets/hotchpotch/fineweb-2-edu-japanese), [`nlp-waseda/e_gov`](https://huggingface.co/datasets/nlp-waseda/e_gov), and [`mdn/translated-content`](https://github.com/mdn/translated-content) (`files/ja`).
 
 Text you type and convert with YAIME belongs to you; the project does not consider ordinary IME output to be subject to ShareAlike obligations (this states the project's position and is not legal advice).
 
-## Acknowledgments & Prior Art
+## Acknowledgments & Related Projects
 
-YAIME is built with deep respect for the open-source projects, datasets, researchers, and pioneering Japanese IMEs that shaped modern Japanese–English text input:
+- **Lexical Data**: [Mozc (`dictionary_oss`)](https://github.com/google/mozc) (`BSD-3-Clause`), [IPAdic](https://taku910.github.io/mecab/) (`NAIST-2003` / `ICOT Free Software`), [Okinawa Dictionary](https://github.com/google/mozc/tree/master/src/data/dictionary_oss) (`Public Domain`), and [SCOWLv2 / ESDB](https://github.com/en-wl/wordlist) (Kevin Atkinson / Alan Beale).
+- **Models, Inference & NLP Tooling**: [KazumaNaka/nazuna](https://huggingface.co/KazumaNaka/nazuna) (`Apache-2.0`), [ggml](https://github.com/ggml-org/ggml) / [llama.cpp](https://github.com/ggml-org/llama.cpp) (`MIT`, GGUF & K-quant specification), [SymSpell](https://github.com/wolfgarbe/SymSpell) (Wolf Garbe), [SudachiPy](https://github.com/WorksApplications/Sudachi) / [SudachiDict](https://github.com/WorksApplications/SudachiDict) (`Apache-2.0`), [SentencePiece](https://github.com/google/sentencepiece) (`Apache-2.0`), and [NSIS](https://nsis.sourceforge.io/Main_Page).
+- **Related Japanese IMEs & Research**: [azooKey](https://azookey.com/) ([Desktop](https://github.com/azooKey/azooKey-Desktop)), [Zenzai / AzooKeyKanaKanjiConverter](https://github.com/azooKey/AzooKeyKanaKanjiConverter) ([Miwa-Keita](https://huggingface.co/Miwa-Keita)), [Nagamochi](https://huggingface.co/Miwa-Keita/nagamochi-v1-stage2) (RWKV-7 history-learning Kana-to-Kanji model), [Meltype](https://meltype.moe/), [Mozc](https://github.com/google/mozc) / Google Japanese Input, [SKK](https://github.com/skk-dev/ddskk) / [macSKK](https://github.com/mtgto/macSKK) / [AquaSKK](https://github.com/codefirst/aquaskk) / [CorvusSKK](https://github.com/nathancorvussolis/corvusskk), [ATOK](https://www.atok.com/) (JustSystems), and [Apple Japanese Input](https://support.apple.com/guide/japanese-input-method/welcome/mac).
 
-- **Lexical Data**: Google **Mozc (`dictionary_oss`)** (`BSD-3-Clause`), **IPAdic** (`NAIST-2003` / `ICOT Free Software`), the **Okinawa Dictionary** (`Public Domain`), and **SCOWLv2 / ESDB** by Kevin Atkinson / Alan Beale.
-- **Neural & NLP Ecosystem**: **KazumaNaka/nazuna** (`Apache-2.0`), **ggml / llama.cpp** (`MIT`, GGUF & K-quant specification), **SudachiPy / SudachiDict** (Works Applications Co., Ltd., `Apache-2.0`), **SentencePiece** (Google LLC, `Apache-2.0`), **HuggingFaceFW/fineweb-2** (`ODC-By 1.0`), and **globis-university/aozorabunko-clean** (`CC-BY 4.0`).
-- **Pioneering Japanese IMEs**: **azooKey** and **Zenzai** (`Miwa-Keita/zenz`), **Google Japanese Input / Mozc**, **SKK / macSKK / AquaSKK / CorvusSKK**, **ATOK** (JustSystems), and **Apple Japanese Input** — whose innovations in modeless bilingual entry, real-time incremental conversion, typo recovery, and local neural disambiguation inspired the problem space.
-
-YAIME is an independent clean-room implementation written in Rust, Swift, and Win32/TSF, and is not affiliated with, endorsed by, or derived from proprietary source code or weights of those vendors or projects.
+YAIME is an independent implementation in Rust, Swift, and Win32/TSF. It does not reuse proprietary or GPL/copyleft source code (including GPL SKK implementations), nor external IME model weights or datasets (aside from the unmodified Apache-2.0 `KazumaNaka/nazuna` reranker noted above), and is not affiliated with or endorsed by those projects or companies.

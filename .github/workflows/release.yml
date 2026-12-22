@@ -155,9 +155,10 @@ jobs:
         run: |
           unset MISE_SHELL __MISE_DIFF __MISE_SESSION __MISE_ORIG_PATH || true
           echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          echo "/opt/homebrew/opt/rustup/bin" >> "$GITHUB_PATH"
           echo "/opt/homebrew/bin" >> "$GITHUB_PATH"
           CLEAN_PATH="$(printf '%s' "$PATH" | tr ':' '\n' | grep -v 'mise/shims' | paste -sd: -)" || true
-          export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:${CLEAN_PATH}"
+          export PATH="$HOME/.cargo/bin:/opt/homebrew/opt/rustup/bin:/opt/homebrew/bin:${CLEAN_PATH}"
           make dicts
           make bundle
           sh scripts/package-release.sh build/YAIME.app "$RUNNER_TEMP/yaime-release"
@@ -179,12 +180,13 @@ jobs:
           rm -rf "$stage_dir"
           mkdir -p "$stage_dir"
           cp "$RUNNER_TEMP/yaime-release"/YAIME-*.dmg "$stage_dir/"
-          if [ -f "$RUNNER_TEMP/yaime-release/SHA256SUMS.txt" ]; then
-            cp "$RUNNER_TEMP/yaime-release/SHA256SUMS.txt" "$stage_dir/"
-          fi
           if [ -n "${YAIME_INSTALLER_IDENTITY:-}" ]; then
             cp "$RUNNER_TEMP/yaime-release"/YAIME-*.pkg "$stage_dir/"
           fi
+          (
+            cd "$stage_dir"
+            /usr/bin/shasum -a 256 YAIME-* > SHA256SUMS.txt
+          )
 
       - name: Create or Update GitHub Release
         if: ${{ github.ref_type == 'tag' }}
@@ -243,6 +245,11 @@ jobs:
             latest_json="$live_latest"
           fi
           cask_version=$(/usr/bin/python3 -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["version"])' "$latest_json")
+          pkg_url=$(/usr/bin/python3 -c 'import json, sys; d=json.load(open(sys.argv[1], encoding="utf-8")); print(d.get("pkg_url") or "")' "$latest_json")
+          if [ -z "$pkg_url" ] || ! curl -fsSI --max-time 15 "$pkg_url" >/dev/null; then
+            echo "::notice::Hosted .pkg URL (${pkg_url:-empty}) is not yet returning HTTP 200; skipping Homebrew Tap update to avoid a broken cask."
+            exit 0
+          fi
           git clone "https://x-access-token:${GH_TOKEN}@github.com/caprerinc/homebrew-tap.git" "$tap_dir"
           node scripts/generate-homebrew-cask.mjs --latest "$latest_json" --out "$tap_dir/Casks/yaime.rb"
           /usr/bin/ruby -c "$tap_dir/Casks/yaime.rb"
@@ -344,7 +351,7 @@ jobs:
             const expectedBaseVer = readFileSync("data/base_dict_version.txt", "utf8").trim();
             if (expectedBaseVer && manifest.base.version !== expectedBaseVer) {
               throw new Error(
-                `manifest.base.version (${manifest.base.version}) != data/base_dict_version.txt (${expectedBaseVer}). Publish base dict via publish-dict.yml before tagging a release.`
+                `manifest.base.version (${manifest.base.version}) != data/base_dict_version.txt (${expectedBaseVer}). Publish the updated base dictionary to the manifest endpoint before tagging a release.`
               );
             }
             const baseUrl = new URL(manifest.base.url, "https://yaime.caprer.co.jp").toString();

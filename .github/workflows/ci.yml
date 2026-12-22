@@ -23,7 +23,7 @@ jobs:
   macos-build-and-test:
     name: macOS Build & Test (Rust + Swift + Bench)
     runs-on: macos-15
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -38,9 +38,12 @@ jobs:
       - name: Configure and verify toolchain
         run: |
           unset MISE_SHELL __MISE_DIFF __MISE_SESSION __MISE_ORIG_PATH || true
-          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
-          echo "/opt/homebrew/bin" >> "$GITHUB_PATH"
-          export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+          for d in "$HOME/.cargo/bin" "$(brew --prefix rustup 2>/dev/null || true)/bin" "/opt/homebrew/opt/rustup/bin" "/opt/homebrew/bin"; do
+            if [ -n "$d" ] && [ -d "$d" ]; then
+              echo "$d" >> "$GITHUB_PATH"
+              export PATH="$d:$PATH"
+            fi
+          done
           rustc --version
           cargo --version
           cargo clippy --version
@@ -53,23 +56,19 @@ jobs:
       - name: Rust Clippy
         run: |
           unset MISE_SHELL __MISE_DIFF __MISE_SESSION __MISE_ORIG_PATH || true
-          export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-          cargo clippy --workspace --all-targets -- -D warnings
+          cargo clippy --workspace --all-targets --locked -- -D warnings
 
       - name: Rust Unit Tests
         run: |
           unset MISE_SHELL __MISE_DIFF __MISE_SESSION __MISE_ORIG_PATH || true
-          export PATH="$HOME/.cargo/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-          cargo test --workspace
+          cargo test --workspace --locked
 
       - name: Build Dictionaries, App Bundle & Corpus Benchmark
         env:
           YAIME_DICT_MANIFEST_URL: https://yaime.caprer.co.jp/v1/dict/manifest.json
           YAIME_DICT_PUBLIC_KEY: ${{ vars.YAIME_DICT_PUBLIC_KEY }}
         run: |
-          NODE_BIN="$(dirname "$(command -v node)")"
           unset MISE_SHELL __MISE_DIFF __MISE_SESSION __MISE_ORIG_PATH || true
-          export PATH="$NODE_BIN:$HOME/.cargo/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
           make dicts
           make bundle
           make bench
@@ -136,9 +135,13 @@ jobs:
             Pop-Location
           }
           if (-not (Test-Path $miniDict)) { throw "mini dict file was not created at $miniDict" }
+          $m = Select-String -Path "windows/Cargo.toml" -Pattern '^version\s*=\s*"([^"]+)"' | Select-Object -First 1
+          $winVer = $m.Matches.Groups[1].Value
+          if (-not $winVer) { throw "Could not resolve version from windows/Cargo.toml" }
+          "WIN_VERSION=$winVer" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
           pwsh -File windows/scripts/build-windows.ps1 `
             -OutDir "$env:RUNNER_TEMP\yaime-win-ci" `
-            -Version "0.7.0" `
+            -Version "$winVer" `
             -BuildNumber "1" `
             -DictPath $miniDict
 
@@ -153,8 +156,8 @@ jobs:
         shell: pwsh
         run: |
           pwsh -File windows/scripts/verify-windows-install.ps1 `
-            -InstallerPath "$env:RUNNER_TEMP\yaime-win-ci\YAIME-0.7.0-x64-setup.exe" `
-            -Version "0.7.0" `
+            -InstallerPath "$env:RUNNER_TEMP\yaime-win-ci\YAIME-$env:WIN_VERSION-x64-setup.exe" `
+            -Version "$env:WIN_VERSION" `
             -WinRoot "$env:GITHUB_WORKSPACE\windows"
 
       - name: Cleanup Windows CI Artifacts

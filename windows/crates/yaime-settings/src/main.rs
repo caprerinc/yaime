@@ -443,7 +443,7 @@ mod app {
             let w = to_wide_nul(lbl);
             SendMessageW(combo_sp, CB_ADDSTRING, WPARAM(0), LPARAM(w.as_ptr() as isize));
         }
-        let c_rr = add_ctrl(hwnd, "BUTTON", "AI かな漢字変換・文脈リランキング（100% ローカル）", BS_AUTOCHECKBOX as u32 | WS_TABSTOP.0, 0, 28, 268, 596, 22, IDC_CHK_RERANKER, bold_font);
+        let c_rr = add_ctrl(hwnd, "BUTTON", "AI かな漢字変換・文脈リランキング（100% ローカル・重み: CC BY-SA 4.0）", BS_AUTOCHECKBOX as u32 | WS_TABSTOP.0, 0, 28, 268, 596, 22, IDC_CHK_RERANKER, bold_font);
         let lbl_st = add_ctrl(hwnd, "STATIC", "文体プリセット:", 0, 0, 28, 300, 130, 22, IDC_LBL_STYLE, ui_font);
         let combo = add_ctrl(hwnd, "COMBOBOX", "", CBS_DROPDOWNLIST as u32 | WS_TABSTOP.0, 0, 166, 296, 320, 140, IDC_COMBO_STYLE, ui_font);
         for lbl in STYLE_LABELS {
@@ -786,6 +786,7 @@ mod app {
              クラウド補強辞書 (overlay): {}\r\n\
              共有辞書パック (packs): {}\r\n\
              AI 変換モデル: {}\r\n\
+             モデル帰属: CC BY-SA 4.0（ATTRIBUTION.md / yaime.caprer.co.jp/licenses/#neural-converter）\r\n\
              データ保存先: {}",
             APP_VERSION,
             state.base_version.as_deref().unwrap_or("同梱版 (bundled)"),
