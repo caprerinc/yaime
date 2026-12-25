@@ -172,6 +172,15 @@ fn left_ends_with_en_phrase(left: &str) -> bool {
     if !last.is_ascii_alphanumeric() && !matches!(last, '.' | ',' | '!' | '?' | '\'' | ')' | ']') {
         return false;
     }
+    // Disallow English-phrase continuation if the current sentence contains CJK text
+    // (e.g. "今日は Decisions API ", "Gemini に Decisions API ", "今日は hello world ").
+    let current_sentence = trimmed
+        .rsplit(['\n', '。', '？', '！'])
+        .next()
+        .unwrap_or(trimmed);
+    if current_sentence.chars().any(yaime_spacing::is_cjk_text) {
+        return false;
+    }
     // Collect trailing ASCII-only multi-word phrase segment bounded before any non-ASCII char or sentence stop.
     let ascii_tail: String = trimmed
         .chars()
@@ -182,12 +191,53 @@ fn left_ends_with_en_phrase(left: &str) -> bool {
         .rev()
         .collect();
     let mut ascii_word_count = 0usize;
+    let mut lowercase_start_words = 0usize;
     for tok in ascii_tail.split_whitespace() {
-        if tok.bytes().any(|b| b.is_ascii_alphabetic()) {
+        if let Some(first_alpha) = tok.bytes().find(|b| b.is_ascii_alphabetic()) {
             ascii_word_count += 1;
+            if first_alpha.is_ascii_lowercase() {
+                lowercase_start_words += 1;
+            }
         }
     }
-    ascii_word_count >= 2
+    ascii_word_count >= 2 && lowercase_start_words >= 1
+}
+
+fn chunk_inner_is_en_or_num(chunk: &str, dict: &Dictionary) -> bool {
+    let cb = chunk.as_bytes();
+    let mut rel_s = 0usize;
+    while rel_s < cb.len() && matches!(cb[rel_s], b'[' | b'(' | b'{' | b'"' | b'\'') {
+        rel_s += 1;
+    }
+    let mut rel_e = cb.len();
+    while rel_e > rel_s {
+        if matches!(
+            cb[rel_e - 1],
+            b',' | b'.' | b'!' | b'?' | b';' | b':' | b']' | b')' | b'}' | b'"' | b'\''
+        ) {
+            let stripped_close_paren = cb[rel_e - 1] == b')';
+            rel_e -= 1;
+            if stripped_close_paren && rel_e > rel_s && cb[rel_e - 1] == b'(' {
+                rel_e -= 1;
+            }
+        } else {
+            break;
+        }
+    }
+    if rel_s >= rel_e {
+        return false;
+    }
+    let core = &chunk[rel_s..rel_e];
+    let lower = core.to_ascii_lowercase();
+    dict.lookup_en_exact(&lower).is_some()
+        || COMMON_SHORT_EN_WORDS.contains(&lower.as_str())
+        || is_ascii_contraction(core)
+        || is_en_compound(&lower, dict)
+        || is_en_derived_word(&lower, dict)
+        || (core
+            .bytes()
+            .all(|b| b.is_ascii_digit() || matches!(b, b'.' | b',' | b'-'))
+            && core.bytes().any(|b| b.is_ascii_digit()))
 }
 
 pub fn convert_nbest(
@@ -1436,8 +1486,10 @@ fn build_lattice(
         });
     }
     let raw_has_spaces = raw.contains(' ');
-    let in_en_or_code_phrase =
-        opts.auto_english && (is_english_or_code_phrase(raw, dict) || (!raw_has_spaces && left_ends_with_en_phrase(immediate_left)));
+    let raw_is_en_phrase = opts.auto_english && is_english_or_code_phrase(raw, dict);
+    let left_en_phrase_ctx =
+        opts.auto_english && !raw_has_spaces && left_ends_with_en_phrase(immediate_left);
+    let in_en_or_code_phrase = raw_is_en_phrase || left_en_phrase_ctx;
 
     let mut chunk_iter = 0usize;
     while chunk_iter < bytes.len() {
@@ -1515,7 +1567,9 @@ fn build_lattice(
             // (`[`, `]`, `(`, `)`, `,`, `.`, `!`, `?`, `;`, `:`) cleanly and convert stem as English.
             let mut effective_start = chunk_start;
             let mut effective_end = chunk_end;
-            if in_en_or_code_phrase {
+            let use_en_phrase_wrappers = raw_is_en_phrase
+                || (left_en_phrase_ctx && chunk_inner_is_en_or_num(chunk, dict));
+            if use_en_phrase_wrappers {
                 let cb = chunk.as_bytes();
                 let mut rel_s = 0usize;
                 while rel_s < cb.len()
@@ -1622,7 +1676,7 @@ fn build_lattice(
                 }
             }
 
-            if !in_en_or_code_phrase && !force_literal_ascii && chunk.contains('(') && chunk.contains(')') {
+            if !raw_is_en_phrase && !force_literal_ascii && chunk.contains('(') && chunk.contains(')') {
                 let cb = chunk.as_bytes();
                 let mut p_idx = 0usize;
                 while p_idx < cb.len() {
@@ -1687,7 +1741,7 @@ fn build_lattice(
                     p_idx += 1;
                 }
             }
-            if in_en_or_code_phrase && effective_start < effective_end {
+            if raw_is_en_phrase && effective_start < effective_end {
                 let core = &raw[effective_start..effective_end];
                 if core.bytes().all(|b| b.is_ascii() && !b.is_ascii_control()) {
                     let is_html_end = core == "/>";
@@ -2059,7 +2113,7 @@ fn build_lattice(
                     kind: SpanKind::EnUnknown,
                     lid: h.pos_noun_sahen,
                     rid: h.pos_noun_sahen,
-                    word_cost: if in_en_or_code_phrase { 1400 } else { 5600 },
+                    word_cost: if raw_is_en_phrase { 1400 } else { 5600 },
                     space_bridge: false,
                     typo_note: None,
                     uncorrected_surface: None, correction_kind: None,
@@ -2634,6 +2688,64 @@ fn looks_like_code_or_cli_line(raw: &str, dict: &Dictionary) -> bool {
         .all(|&tok| is_ascii_code_or_en_multi_token(tok, dict))
 }
 
+fn is_ja_long_vowel_romaji_word(core: &str, dict: &Dictionary) -> bool {
+    if core.len() < 3
+        || !core.contains('-')
+        || core.starts_with('-')
+        || core.contains("--")
+        || !core.bytes().all(|b| b.is_ascii_lowercase() || b == b'-')
+    {
+        return false;
+    }
+    let span = parse_romaji_span(core, 0, true);
+    if !span.stray_positions.is_empty()
+        || !span.pending_romaji.is_empty()
+        || !span.settled_kana.contains('ー')
+    {
+        return false;
+    }
+    // Reject all-English hyphenated compounds such as `to-do`, `in-app`, `re-run`.
+    if core
+        .split('-')
+        .filter(|s| !s.is_empty())
+        .all(|s| {
+            (s.len() >= 3 && dict.lookup_en_exact(s).is_some_and(|e| !e.is_upper_only()))
+                || COMMON_SHORT_EN_WORDS.contains(&s)
+                || matches!(s, "re" | "co" | "ex")
+        })
+    {
+        return false;
+    }
+    dict.lookup_ja_exact(&span.settled_kana)
+        .iter()
+        .any(|e| e.cost < 7000)
+        || has_clean_ja_lattice_evidence(&span.settled_kana, dict)
+}
+
+fn is_in_progress_ja_romaji(core: &str, dict: &Dictionary) -> bool {
+    if core.len() < 4 || !core.bytes().all(|b| b.is_ascii_lowercase()) {
+        return false;
+    }
+    if dict.lookup_en_exact(core).is_some()
+        || is_en_compound(core, dict)
+        || is_en_derived_word(core, dict)
+    {
+        return false;
+    }
+    let span = parse_romaji_span(core, 0, false);
+    if !span.stray_positions.is_empty()
+        || span.pending_romaji.is_empty()
+        || span.pending_romaji.starts_with(['l', 'x', 'q', 'v'])
+        || span.settled_kana.chars().count() < 2
+    {
+        return false;
+    }
+    dict.lookup_ja_exact(&span.settled_kana)
+        .iter()
+        .any(|e| e.cost < 7000)
+        || has_clean_ja_lattice_evidence(&span.settled_kana, dict)
+}
+
 fn is_english_or_code_phrase(raw: &str, dict: &Dictionary) -> bool {
     const COMMON_SHORT_CLI_HEADS: &[&str] = &[
         "go", "vi", "ip", "cp", "mv", "rm", "ls", "cd", "ps", "df", "du", "ln", "wc", "sh", "gh",
@@ -2694,6 +2806,16 @@ fn is_english_or_code_phrase(raw: &str, dict: &Dictionary) -> bool {
             continue;
         }
         let lower = core.to_ascii_lowercase();
+        if !has_code_op && !first_is_cli_head && is_ja_long_vowel_romaji_word(core, dict) {
+            return false;
+        }
+        if !has_code_op
+            && !first_is_cli_head
+            && idx + 1 == tokens.len()
+            && is_in_progress_ja_romaji(core, dict)
+        {
+            return false;
+        }
         let is_num = core
             .bytes()
             .all(|b| b.is_ascii_digit() || matches!(b, b'.' | b',' | b'-'))
@@ -2729,6 +2851,8 @@ fn is_english_or_code_phrase(raw: &str, dict: &Dictionary) -> bool {
             || is_hyphen_code_tok
             || core.bytes().all(|b| b.is_ascii_punctuation());
         let is_single_var = has_code_op && core.len() == 1 && core.as_bytes()[0].is_ascii_alphabetic();
+        let is_single_upper_letter =
+            core.len() == 1 && core.as_bytes()[0].is_ascii_uppercase();
         let is_non_romaji_ident = core.len() >= 2
             && core.len() <= 14
             && core.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
@@ -2744,6 +2868,7 @@ fn is_english_or_code_phrase(raw: &str, dict: &Dictionary) -> bool {
             || is_contraction
             || is_code_tok
             || is_single_var
+            || is_single_upper_letter
             || is_non_romaji_ident)
         {
             return false;
@@ -3454,7 +3579,7 @@ fn add_en_nodes_for_chunk(
             } else if explicit_title_all_caps {
                 chunk.to_string()
             } else if any_upper || entry.is_upper_only() {
-                if starts_upper || entry.is_proper_cased() || entry.is_upper_only() {
+                if entry.is_proper_cased() || entry.is_upper_only() {
                     entry.surface.clone()
                 } else {
                     chunk.to_string()
@@ -3498,6 +3623,22 @@ fn add_en_nodes_for_chunk(
             space_bridge: false,
             typo_note: None,
             uncorrected_surface: None, correction_kind: None,
+        });
+    } else if chunk.len() == 1 && chunk.as_bytes()[0].is_ascii_uppercase() {
+        has_exact_whole = true;
+        nodes.push(LatticeNode {
+            start: chunk_start,
+            end: chunk_end,
+            surface: chunk.to_string(),
+            reading: lower_chunk.clone(),
+            kind: SpanKind::EnWord,
+            lid: h.pos_noun_sahen,
+            rid: h.pos_noun_sahen,
+            word_cost: if in_en_phrase { 250 } else { 1400 },
+            space_bridge: false,
+            typo_note: None,
+            uncorrected_surface: None,
+            correction_kind: None,
         });
     } else if in_en_phrase && is_ascii_contraction(chunk) {
         has_exact_whole = true;
@@ -3795,10 +3936,11 @@ fn add_en_nodes_for_chunk(
                     cost += 2200;
                 }
             }
+            let slice_any_upper = raw_slice.bytes().any(|b| b.is_ascii_uppercase());
             let surface = if is_lower_cons_dev_preserve {
                 if explicit_title_all_caps {
                     raw_slice.to_string()
-                } else if slice_starts_upper || entry.is_proper_cased() || entry.is_upper_only() {
+                } else if entry.is_proper_cased() || entry.is_upper_only() {
                     entry.surface.clone()
                 } else {
                     raw_slice.to_string()
@@ -3807,8 +3949,10 @@ fn add_en_nodes_for_chunk(
                 sub.to_ascii_uppercase()
             } else if explicit_title_all_caps {
                 raw_slice.to_string()
-            } else if slice_starts_upper || entry.is_proper_cased() || entry.is_upper_only() {
+            } else if entry.is_proper_cased() || entry.is_upper_only() {
                 entry.surface.clone()
+            } else if slice_any_upper {
+                raw_slice.to_string()
             } else if let Some(echo) = echoed {
                 echo.to_string()
             } else {
@@ -7682,5 +7826,232 @@ mod tests {
         assert_eq!(conv("worktree"), "worktree");
         assert_eq!(conv("goroutine"), "goroutine");
         assert_eq!(conv("cargo-nextest"), "cargo-nextest");
+    }
+
+    #[test]
+    fn test_left_en_phrase_and_katakana_hyphen_do_not_trap_japanese() {
+        use yaime_dict::builder::{build_dict_from_parts, RawEnEntry, RawJaEntry, SpecialPosIds};
+        use yaime_dict::{
+            EN_FLAG_COMMON_TIER35, EN_FLAG_DEV_GLOSSARY, EN_FLAG_UPPER_ONLY, POS_CLASS_CONTENT,
+            POS_CLASS_PARTICLE, POS_CLASS_SAHEN_SURU,
+        };
+
+        assert!(left_ends_with_en_phrase("he said "));
+        assert!(left_ends_with_en_phrase("what do you "));
+        assert!(left_ends_with_en_phrase("今日は。he said "));
+        assert!(left_ends_with_en_phrase("Hello world "));
+        assert!(left_ends_with_en_phrase("The API is "));
+
+        assert!(!left_ends_with_en_phrase("Decisions API "));
+        assert!(!left_ends_with_en_phrase("Claude Code "));
+        assert!(!left_ends_with_en_phrase("GitHub Actions "));
+        assert!(!left_ends_with_en_phrase("App Router "));
+        assert!(!left_ends_with_en_phrase("Gemini Decisions API "));
+        assert!(!left_ends_with_en_phrase("今日は Decisions API "));
+        assert!(!left_ends_with_en_phrase("Gemini に Decisions API "));
+        assert!(!left_ends_with_en_phrase("今日は hello world "));
+
+        let pos_size = 5u32;
+        let pos_classes = vec![
+            POS_CLASS_OTHER,
+            POS_CLASS_CONTENT,
+            POS_CLASS_SAHEN_SURU,
+            POS_CLASS_CONTENT,
+            POS_CLASS_PARTICLE,
+        ];
+        let special = SpecialPosIds {
+            bos_eos: 0,
+            noun_general: 1,
+            noun_sahen: 2,
+            noun_proper: 3,
+            noun_number: 1,
+            punct_open: 0,
+            punct_close: 0,
+            punct_period: 0,
+            punct_comma: 0,
+        };
+        let mut conn = vec![400i16; (pos_size * pos_size) as usize];
+        let mut set_conn = |l: u16, r: u16, c: i16| {
+            conn[(l as usize) * (pos_size as usize) + (r as usize)] = c;
+        };
+        for p in 0..pos_size as u16 {
+            set_conn(0, p, 200);
+            set_conn(p, 0, 200);
+        }
+        set_conn(1, 4, 120);
+        set_conn(2, 4, 120);
+        set_conn(4, 1, 150);
+
+        let ja_entries = vec![
+            RawJaEntry { reading: "きょう".into(), lid: 1, rid: 1, cost: 2000, surface: "今日".into() },
+            RawJaEntry { reading: "は".into(), lid: 4, rid: 4, cost: 1100, surface: "は".into() },
+            RawJaEntry { reading: "を".into(), lid: 4, rid: 4, cost: 1100, surface: "を".into() },
+            RawJaEntry { reading: "つかう".into(), lid: 1, rid: 1, cost: 2200, surface: "使う".into() },
+            RawJaEntry { reading: "の".into(), lid: 4, rid: 4, cost: 1100, surface: "の".into() },
+            RawJaEntry { reading: "こーど".into(), lid: 1, rid: 1, cost: 2100, surface: "コード".into() },
+            RawJaEntry { reading: "もーど".into(), lid: 1, rid: 1, cost: 2100, surface: "モード".into() },
+            RawJaEntry { reading: "すぺーす".into(), lid: 1, rid: 1, cost: 2100, surface: "スペース".into() },
+        ];
+        let en_entries = vec![
+            RawEnEntry { key: "decisions".into(), surface: "Decisions".into(), base_cost: 2000, flags: EN_FLAG_COMMON_TIER35 },
+            RawEnEntry { key: "api".into(), surface: "API".into(), base_cost: 1800, flags: EN_FLAG_DEV_GLOSSARY | EN_FLAG_UPPER_ONLY },
+            RawEnEntry { key: "hello".into(), surface: "hello".into(), base_cost: 1800, flags: EN_FLAG_COMMON_TIER35 },
+            RawEnEntry { key: "world".into(), surface: "world".into(), base_cost: 1800, flags: EN_FLAG_COMMON_TIER35 },
+            RawEnEntry { key: "yes".into(), surface: "yes".into(), base_cost: 2000, flags: EN_FLAG_COMMON_TIER35 },
+            RawEnEntry { key: "git".into(), surface: "git".into(), base_cost: 1800, flags: EN_FLAG_DEV_GLOSSARY },
+            RawEnEntry { key: "commit".into(), surface: "commit".into(), base_cost: 1800, flags: EN_FLAG_DEV_GLOSSARY },
+            RawEnEntry { key: "react".into(), surface: "React".into(), base_cost: 1800, flags: EN_FLAG_DEV_GLOSSARY },
+            RawEnEntry { key: "dom".into(), surface: "dom".into(), base_cost: 2200, flags: EN_FLAG_COMMON_TIER35 },
+            RawEnEntry { key: "ko".into(), surface: "KO".into(), base_cost: 2200, flags: EN_FLAG_UPPER_ONLY },
+            RawEnEntry { key: "mo".into(), surface: "MO".into(), base_cost: 2200, flags: EN_FLAG_UPPER_ONLY },
+            RawEnEntry { key: "app".into(), surface: "app".into(), base_cost: 1800, flags: EN_FLAG_COMMON_TIER35 },
+            RawEnEntry { key: "run".into(), surface: "run".into(), base_cost: 1800, flags: EN_FLAG_COMMON_TIER35 },
+            RawEnEntry { key: "developer".into(), surface: "developer".into(), base_cost: 2000, flags: EN_FLAG_COMMON_TIER35 },
+        ];
+        let (bytes, _) = build_dict_from_parts(
+            pos_size,
+            special,
+            &pos_classes,
+            &conn,
+            ja_entries,
+            Vec::new(),
+            en_entries,
+        )
+        .expect("build en phrase guard dict");
+        let dict = Dictionary::from_bytes(bytes).expect("open dict");
+        let store = UserStore::new();
+        let conv_ctx = |left: &str, raw: &str| {
+            let opts = ConvertOptions {
+                flush_trailing_n: false,
+                apply_right_boundary: false,
+                surrounding: SurroundingContext {
+                    left: Some(left.to_string()),
+                    right: None,
+                },
+                ..Default::default()
+            };
+            convert_nbest(raw, &dict, &store, &opts, 3, &[])
+                .into_iter()
+                .next()
+                .map(|p| p.surface)
+                .unwrap_or_default()
+        };
+
+        assert_eq!(conv_ctx("Decisions API ", "kyouha"), "今日は");
+        assert_eq!(conv_ctx("Decisions API ", "wotsukau"), "を使う");
+        assert_eq!(conv_ctx("he said ", "kyouha"), "今日は");
+        assert_eq!(conv_ctx("he said ", "wotsukau"), "を使う");
+        assert_eq!(conv_ctx("he said ", "no"), "no");
+        assert_eq!(conv_ctx("he said ", "yes"), "yes");
+        assert_eq!(conv_ctx("he said ", "yes."), "yes.");
+        assert_eq!(conv_ctx("he said ", "kyouha."), "今日は。");
+
+        assert!(!is_english_or_code_phrase("Decisions API ko-do", &dict));
+        assert!(!is_english_or_code_phrase("Decisions API mo-do", &dict));
+        assert!(!is_english_or_code_phrase("Decisions API supe-su", &dict));
+        assert!(!is_english_or_code_phrase("Decisions API kyouh", &dict));
+        assert!(is_english_or_code_phrase("git commit -m", &dict));
+        assert!(is_english_or_code_phrase("hello world", &dict));
+        assert!(is_english_or_code_phrase("I am a developer", &dict));
+        assert!(!is_english_or_code_phrase("to-do", &dict));
+        assert!(is_english_or_code_phrase("hello to-do", &dict));
+        assert!(is_english_or_code_phrase("hello go-to", &dict));
+        assert!(is_english_or_code_phrase("hello in-app", &dict));
+        assert!(is_english_or_code_phrase("hello re-run", &dict));
+        assert!(is_english_or_code_phrase("hello react-dom", &dict));
+    }
+
+    #[test]
+    fn test_uppercase_single_letter_and_dev_word_casing_preserved() {
+        use yaime_dict::builder::{build_dict_from_parts, RawEnEntry, RawJaEntry, SpecialPosIds};
+        use yaime_dict::{
+            EN_FLAG_COMMON_TIER35, EN_FLAG_DEV_GLOSSARY, EN_FLAG_PROPER_CASED, EN_FLAG_UPPER_ONLY,
+            POS_CLASS_CONTENT, POS_CLASS_PARTICLE, POS_CLASS_SAHEN_SURU,
+        };
+
+        let pos_size = 5u32;
+        let pos_classes = vec![
+            POS_CLASS_OTHER,
+            POS_CLASS_CONTENT,
+            POS_CLASS_SAHEN_SURU,
+            POS_CLASS_CONTENT,
+            POS_CLASS_PARTICLE,
+        ];
+        let special = SpecialPosIds {
+            bos_eos: 0,
+            noun_general: 1,
+            noun_sahen: 2,
+            noun_proper: 3,
+            noun_number: 1,
+            punct_open: 0,
+            punct_close: 0,
+            punct_period: 0,
+            punct_comma: 0,
+        };
+        let mut conn = vec![400i16; (pos_size * pos_size) as usize];
+        let mut set_conn = |l: u16, r: u16, c: i16| {
+            conn[(l as usize) * (pos_size as usize) + (r as usize)] = c;
+        };
+        for p in 0..pos_size as u16 {
+            set_conn(0, p, 200);
+            set_conn(p, 0, 200);
+        }
+        set_conn(1, 4, 120);
+        set_conn(2, 4, 120);
+        set_conn(4, 1, 150);
+
+        let ja_entries = vec![
+            RawJaEntry { reading: "あ".into(), lid: 1, rid: 1, cost: 2200, surface: "あ".into() },
+            RawJaEntry { reading: "え".into(), lid: 1, rid: 1, cost: 2200, surface: "得".into() },
+            RawJaEntry { reading: "お".into(), lid: 1, rid: 1, cost: 2200, surface: "お".into() },
+            RawJaEntry { reading: "う".into(), lid: 1, rid: 1, cost: 2200, surface: "う".into() },
+            RawJaEntry { reading: "を".into(), lid: 4, rid: 4, cost: 1100, surface: "を".into() },
+        ];
+        let en_entries = vec![
+            RawEnEntry { key: "a".into(), surface: "a".into(), base_cost: 2000, flags: EN_FLAG_COMMON_TIER35 },
+            RawEnEntry { key: "test".into(), surface: "test".into(), base_cost: 1800, flags: EN_FLAG_COMMON_TIER35 | EN_FLAG_DEV_GLOSSARY },
+            RawEnEntry { key: "config".into(), surface: "config".into(), base_cost: 1800, flags: EN_FLAG_COMMON_TIER35 | EN_FLAG_DEV_GLOSSARY },
+            RawEnEntry { key: "option".into(), surface: "option".into(), base_cost: 1800, flags: EN_FLAG_COMMON_TIER35 },
+            RawEnEntry { key: "to".into(), surface: "to".into(), base_cost: 1900, flags: EN_FLAG_COMMON_TIER35 },
+            RawEnEntry { key: "github".into(), surface: "GitHub".into(), base_cost: 1800, flags: EN_FLAG_DEV_GLOSSARY | EN_FLAG_PROPER_CASED },
+            RawEnEntry { key: "api".into(), surface: "API".into(), base_cost: 1800, flags: EN_FLAG_DEV_GLOSSARY | EN_FLAG_UPPER_ONLY },
+        ];
+        let (bytes, _) = build_dict_from_parts(
+            pos_size,
+            special,
+            &pos_classes,
+            &conn,
+            ja_entries,
+            Vec::new(),
+            en_entries,
+        )
+        .expect("build uppercase test dict");
+        let dict = Dictionary::from_bytes(bytes).expect("open dict");
+        let store = UserStore::new();
+        let conv = |raw: &str| {
+            let opts = ConvertOptions {
+                flush_trailing_n: false,
+                apply_right_boundary: false,
+                ..Default::default()
+            };
+            convert_nbest(raw, &dict, &store, &opts, 3, &[])
+                .into_iter()
+                .next()
+                .map(|p| p.surface)
+                .unwrap_or_default()
+        };
+
+        assert_eq!(conv("A"), "A");
+        assert_eq!(conv("E"), "E");
+        assert_eq!(conv("O"), "O");
+        assert_eq!(conv("U"), "U");
+        assert_eq!(conv("a"), "あ");
+        assert_eq!(conv("Test"), "Test");
+        assert_eq!(conv("TEST"), "TEST");
+        assert_eq!(conv("Config"), "Config");
+        assert_eq!(conv("A to B"), "A to B");
+        assert_eq!(conv("Option E"), "Option E");
+        assert_eq!(conv("Github"), "GitHub");
+        assert_eq!(conv("Api"), "API");
     }
 }

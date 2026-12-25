@@ -11280,4 +11280,122 @@ mod tests {
         let sel_one = select_pass2_survivors(raw_one, "base", "base", 4);
         assert_eq!(sel_one.len(), 4);
     }
+
+    #[test]
+    fn test_japanese_converts_immediately_after_decisions_api_context() {
+        let dict_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../build/yaime.dict");
+        if !dict_path.exists() {
+            return;
+        }
+        let dict = Dictionary::open(&dict_path).expect("open real dict");
+        let eng = YaimeEngine::new(dict, None);
+        let ctx = SurroundingContext {
+            left: Some("Decisions API ".to_string()),
+            right: None,
+        };
+        for (raw, must_not_be) in [
+            ("tteuttatoki", "tteuttatoki"),
+            ("wotsukau", "wotsukau"),
+            ("kyouha", "kyouha"),
+        ] {
+            let mut s = eng.new_session();
+            let resp = type_text(&mut s, raw, &ctx);
+            assert_eq!(s.phase, ImePhase::Composing, "should remain in Composing for {raw}");
+            assert_ne!(
+                resp.preedit, must_not_be,
+                "input '{raw}' after 'Decisions API ' must convert immediately instead of staying raw ASCII"
+            );
+            assert!(
+                resp.preedit.chars().any(yaime_spacing::is_cjk_text),
+                "expected Japanese output for '{raw}' after 'Decisions API ', got '{}'",
+                resp.preedit
+            );
+        }
+    }
+
+    #[test]
+    fn test_digit_particle_brand_and_camel_digits_convert_cleanly() {
+        let dict_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../build/yaime.dict");
+        if !dict_path.exists() {
+            return;
+        }
+        let dict = Dictionary::open(&dict_path).expect("open real dict");
+        let eng = YaimeEngine::new(dict, None);
+        let ctx = SurroundingContext::default();
+
+        for (raw, expected) in [
+            ("UE5toUnity6notigaiha?", "UE5 と Unity6 の違いは？"),
+            ("GPT4toClaude3notigaiha?", "GPT4 と Claude3 の違いは？"),
+            ("iPhone16wo", "iPhone 16 を"),
+            ("2026noGoogle", "2026 の Google"),
+        ] {
+            let mut s = eng.new_session();
+            let resp = type_text(&mut s, raw, &ctx);
+            assert_eq!(resp.preedit, expected, "unexpected output for '{raw}'");
+        }
+        for ident in ["useState", "toBase64", "toString"] {
+            let mut s = eng.new_session();
+            let resp = type_text(&mut s, ident, &ctx);
+            assert_eq!(resp.preedit, ident, "identifier '{ident}' must stay ASCII");
+        }
+    }
+
+    #[test]
+    fn test_uppercase_single_letters_and_capitalized_words_preserve_case() {
+        let dict_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../build/yaime.dict");
+        if !dict_path.exists() {
+            return;
+        }
+        let dict = Dictionary::open(&dict_path).expect("open real dict");
+        let eng = YaimeEngine::new(dict, None);
+        let ctx = SurroundingContext::default();
+
+        for (raw, expected) in [
+            ("A", "A"),
+            ("A ", "A "),
+            ("A.", "A."),
+            ("E", "E"),
+            ("O", "O"),
+            ("U", "U"),
+            ("I", "I"),
+            ("A to B", "A to B"),
+            ("A to E", "A to E"),
+            ("Option E", "Option E"),
+            ("Plan O", "Plan O"),
+            ("Type U", "Type U"),
+            ("Test", "Test"),
+            ("TEST", "TEST"),
+            ("Config", "Config"),
+            ("CONFIG", "CONFIG"),
+            ("Deploy", "Deploy"),
+            ("Commit", "Commit"),
+            ("Github", "GitHub"),
+            ("Api", "API"),
+            ("a", "あ"),
+            ("o", "お"),
+            ("u", "う"),
+            ("Ame", "雨"),
+            ("Eki", "駅"),
+            ("Umi", "海"),
+        ] {
+            let mut s = eng.new_session();
+            let resp = type_text(&mut s, raw, &ctx);
+            assert_eq!(resp.preedit, expected, "unexpected output for '{raw}'");
+            if raw == "A" {
+                let enter = s.process_logical_key(LogicalKey::Enter, 0, ctx.clone());
+                assert_eq!(enter.committed, "A", "Enter on 'A' must commit 'A'");
+            }
+        }
+
+        let mut s = eng.new_session();
+        let resp = type_text(&mut s, "A kyouha", &ctx);
+        assert!(
+            resp.preedit.starts_with('A') && resp.preedit.contains("今日"),
+            "expected 'A kyouha' to preserve 'A' and convert Japanese, got '{}'",
+            resp.preedit
+        );
+    }
 }

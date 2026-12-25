@@ -823,26 +823,30 @@ fn scan_code_and_number_spans_inner(
                             });
                         }
                     });
-                    if is_pure_camel_or_ident(run, dict) {
-                        out.push(TokenSpan {
-                            start: p,
-                            end: a_end,
-                            surface: run.to_string(),
-                            kind: SpanKind::EnCode,
-                            cost: 1950,
-                            lid: h.pos_noun_sahen,
-                            rid: h.pos_noun_sahen,
-                        });
-                    } else if let Some(prefix_len) = find_camel_ident_plus_ja_tail(run, dict) {
-                        out.push(TokenSpan {
-                            start: p,
-                            end: p + prefix_len,
-                            surface: run[..prefix_len].to_string(),
-                            kind: SpanKind::EnCode,
-                            cost: 1750,
-                            lid: h.pos_noun_sahen,
-                            rid: h.pos_noun_sahen,
-                        });
+                    let starts_after_non_alnum =
+                        p == chunk_start || !bytes[p - 1].is_ascii_alphanumeric();
+                    if starts_after_non_alnum {
+                        if is_pure_camel_or_ident(run, dict) {
+                            out.push(TokenSpan {
+                                start: p,
+                                end: a_end,
+                                surface: run.to_string(),
+                                kind: SpanKind::EnCode,
+                                cost: 1950,
+                                lid: h.pos_noun_sahen,
+                                rid: h.pos_noun_sahen,
+                            });
+                        } else if let Some(prefix_len) = find_camel_ident_plus_ja_tail(run, dict) {
+                            out.push(TokenSpan {
+                                start: p,
+                                end: p + prefix_len,
+                                surface: run[..prefix_len].to_string(),
+                                kind: SpanKind::EnCode,
+                                cost: 1750,
+                                lid: h.pos_noun_sahen,
+                                rid: h.pos_noun_sahen,
+                            });
+                        }
                     }
                 }
             }
@@ -4369,11 +4373,15 @@ fn is_pure_camel_or_ident(run: &str, dict: &Dictionary) -> bool {
         let tail = &run[last_up..];
         let tail_lower = tail.to_ascii_lowercase();
         let after_lower = &run[after_caps..].to_ascii_lowercase();
-        let after_digits = after_lower.trim_start_matches(|c: char| c.is_ascii_digit());
-        let has_digits_plus_ja = after_digits.len() < after_lower.len()
-            && after_digits.len() >= 2
-            && (crate::romaji::is_clean_romaji_syllables(after_digits)
-                || starts_with_strong_ja_particle(after_digits));
+        let has_digits_plus_ja = after_lower
+            .bytes()
+            .rposition(|b| b.is_ascii_digit())
+            .and_then(|last_d| after_lower.get(last_d + 1..))
+            .is_some_and(|post| {
+                post.len() >= 2
+                    && (crate::romaji::is_clean_romaji_syllables(post)
+                        || starts_with_strong_ja_particle(post))
+            });
         if !after_lower.is_empty()
             && dict.lookup_en_exact(&tail_lower).is_none()
             && (after_caps - caps_start >= 2
@@ -4763,5 +4771,25 @@ mod tests {
         assert!(scan_code_and_number_spans("APIki-wohakkou", &d2)
             .iter()
             .any(|s| s.surface == "API" && s.cost == 1250));
+    }
+
+    #[test]
+    fn test_digit_particle_brand_and_camel_digits_ja_tail() {
+        let dict = custom_dict(&["to", "base", "string", "use", "phone"]);
+        let spans = scan_code_and_number_spans("UE5toUnity6notigaiha?", &dict);
+        assert!(
+            !spans
+                .iter()
+                .any(|s| s.surface == "toUnity6notigaiha" || s.surface == "toUnity6"),
+            "unexpected bogus camelCase span after digit: {:?}",
+            spans
+        );
+        assert!(!is_pure_camel_or_ident("iPhone16wo", &dict));
+        assert!(!is_pure_camel_or_ident("toUnity6notigaiha", &dict));
+        assert!(!is_pure_camel_or_ident("iOS18taiou", &dict));
+        assert!(is_pure_camel_or_ident("useState", &dict));
+        assert!(is_pure_camel_or_ident("toBase64", &dict));
+        assert!(is_pure_camel_or_ident("toString", &dict));
+        assert!(is_pure_camel_or_ident("iPhone16", &dict));
     }
 }
