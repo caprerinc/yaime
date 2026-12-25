@@ -235,6 +235,28 @@ fn main() {
             );
             process::exit(code);
         }
+        "score-reranker" => {
+            let Some(reranker_path) = parse_flag(&args[2..], "--reranker") else {
+                eprintln!("Missing --reranker GGUF");
+                process::exit(2);
+            };
+            let Some(reading) = parse_string_flags(&args[2..], "--reading").into_iter().next() else {
+                eprintln!("Missing --reading TEXT");
+                process::exit(2);
+            };
+            let ctx = parse_string_flags(&args[2..], "--ctx")
+                .into_iter()
+                .next()
+                .unwrap_or_default();
+            let hists = parse_string_flags(&args[2..], "--hist");
+            let cands = parse_string_flags(&args[2..], "--cand");
+            if cands.is_empty() {
+                eprintln!("Missing at least one --cand TEXT");
+                process::exit(2);
+            }
+            let code = run_score_reranker(&reranker_path, &reading, &ctx, &hists, &cands);
+            process::exit(code);
+        }
         "--help" | "-h" => {
             println!("Usage:");
             println!("  yaime-cli repl [--dict PATH] [--overlay JSON] [--packs BUNDLE] [--enable-pack SLUG] [--project-pack JSON] [--profile-role ROLE] [--code-safe] [--autosuggest] [--seed-phrases N]");
@@ -242,6 +264,7 @@ fn main() {
             println!("  yaime-cli dump-pool [--dict PATH] [--overlay JSON] [--reranker GGUF] --input PATH --out PATH [--limit N]");
             println!("  yaime-cli diagnose-reachability [--dict PATH] [--overlay JSON] --corpus TSV [--out JSONL]");
             println!("  yaime-cli probe-pool-oracle [--dict PATH] [--overlay JSON] [--reranker GGUF] --corpus TSV --out JSONL [--lm-fusion-beta F32] [--lm-fusion-skip-margin F32]");
+            println!("  yaime-cli score-reranker --reranker GGUF --reading TEXT [--ctx TEXT] [--hist TEXT]... --cand TEXT [--cand TEXT ...]");
             println!("  yaime-cli generate-project-pack [--repo DIR] [--dict PATH] [--slug SLUG] [--name TITLE] [--max-entries N] [--out JSON] [--install] [--data-dir DIR]");
             println!("  yaime-cli verify-pack [--dict PATH] --pack PACK_JSON [--corpus TSV ...]");
         }
@@ -1689,4 +1712,47 @@ fn run_probe_pool_oracle(
         out_path.display()
     );
     0
+}
+
+fn run_score_reranker(
+    reranker_path: &Path,
+    reading: &str,
+    ctx: &str,
+    hists: &[String],
+    cands: &[String],
+) -> i32 {
+    let dict = Dictionary::from_bytes(build_mini_test_dict()).expect("mini dict");
+    let engine = YaimeEngine::new(dict, None);
+    if !engine.load_reranker(reranker_path) {
+        eprintln!("[yaime] failed to load reranker {}", reranker_path.display());
+        return 1;
+    }
+    let Some(rr) = engine.active_reranker() else {
+        eprintln!("[yaime] reranker unavailable after load");
+        return 1;
+    };
+    let hist_refs: Vec<&str> = hists.iter().map(|s| s.as_str()).collect();
+    let cand_refs: Vec<&str> = cands.iter().map(|s| s.as_str()).collect();
+    let s_k2k = rr.score_kana_candidates_with_history(ctx, reading, &cand_refs, &hist_refs);
+    let s_lm = rr.score_lm_candidates_with_history(ctx, &cand_refs, &hist_refs);
+    let task = if rr.is_kana_to_kanji() {
+        "kana2kanji"
+    } else {
+        "causal_reranker"
+    };
+    let payload = serde_json::json!({
+        "s_k2k": s_k2k,
+        "s_lm": s_lm,
+        "task": task,
+    });
+    match serde_json::to_string(&payload) {
+        Ok(line) => {
+            println!("{}", line);
+            0
+        }
+        Err(e) => {
+            eprintln!("[yaime] failed to serialize scores: {}", e);
+            1
+        }
+    }
 }

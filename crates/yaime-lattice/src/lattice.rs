@@ -4086,6 +4086,9 @@ fn add_en_nodes_for_chunk(
         if !after_digit && !en_w1_lens.is_empty() && cb.len() - rel_start >= 6 {
             let max_end = (rel_start + 18).min(cb.len());
             for rel_end in (rel_start + 6)..=max_end {
+                if !cb[rel_start..rel_end].iter().all(|b| b.is_ascii()) {
+                    break;
+                }
                 if rel_start == 0 && rel_end == cb.len() {
                     continue;
                 }
@@ -8055,5 +8058,129 @@ mod tests {
         assert_eq!(conv("Option E"), "Option E");
         assert_eq!(conv("Github"), "GitHub");
         assert_eq!(conv("Api"), "API");
+    }
+
+    #[test]
+    fn test_lattice_deterministic_fnv_across_threads_and_runs() {
+        use yaime_dict::builder::{build_dict_from_parts, RawEnEntry, RawJaEntry, SpecialPosIds};
+        use yaime_dict::{
+            EN_FLAG_COMMON_TIER35, EN_FLAG_DEV_GLOSSARY, EN_FLAG_UPPER_ONLY, POS_CLASS_CONTENT,
+            POS_CLASS_PARTICLE, POS_CLASS_SAHEN_SURU,
+        };
+
+        let pos_size = 5u32;
+        let pos_classes = vec![
+            POS_CLASS_OTHER,
+            POS_CLASS_CONTENT,
+            POS_CLASS_SAHEN_SURU,
+            POS_CLASS_CONTENT,
+            POS_CLASS_PARTICLE,
+        ];
+        let special = SpecialPosIds {
+            bos_eos: 0,
+            noun_general: 1,
+            noun_sahen: 2,
+            noun_proper: 3,
+            noun_number: 1,
+            punct_open: 0,
+            punct_close: 0,
+            punct_period: 0,
+            punct_comma: 0,
+        };
+        let mut conn = vec![400i16; (pos_size * pos_size) as usize];
+        let mut set_conn = |l: u16, r: u16, c: i16| {
+            conn[(l as usize) * (pos_size as usize) + (r as usize)] = c;
+        };
+        for p in 0..pos_size as u16 {
+            set_conn(0, p, 200);
+            set_conn(p, 0, 200);
+        }
+        set_conn(1, 4, 120);
+        set_conn(2, 4, 120);
+        set_conn(4, 1, 150);
+
+        let ja_entries = vec![
+            RawJaEntry { reading: "きょう".into(), lid: 1, rid: 1, cost: 2000, surface: "今日".into() },
+            RawJaEntry { reading: "は".into(), lid: 4, rid: 4, cost: 1100, surface: "は".into() },
+            RawJaEntry { reading: "いい".into(), lid: 1, rid: 1, cost: 2000, surface: "いい".into() },
+            RawJaEntry { reading: "てんき".into(), lid: 1, rid: 1, cost: 2100, surface: "天気".into() },
+            RawJaEntry { reading: "です".into(), lid: 4, rid: 4, cost: 1200, surface: "です".into() },
+            RawJaEntry { reading: "もでる".into(), lid: 1, rid: 1, cost: 2100, surface: "モデル".into() },
+            RawJaEntry { reading: "の".into(), lid: 4, rid: 4, cost: 1100, surface: "の".into() },
+            RawJaEntry { reading: "しよう".into(), lid: 1, rid: 1, cost: 2200, surface: "仕様".into() },
+            RawJaEntry { reading: "しよう".into(), lid: 1, rid: 1, cost: 2250, surface: "使用".into() },
+            RawJaEntry { reading: "と".into(), lid: 4, rid: 4, cost: 1100, surface: "と".into() },
+            RawJaEntry { reading: "ちがい".into(), lid: 1, rid: 1, cost: 2100, surface: "違い".into() },
+            RawJaEntry { reading: "こうせい".into(), lid: 2, rid: 2, cost: 2100, surface: "校正".into() },
+            RawJaEntry { reading: "こうせい".into(), lid: 2, rid: 2, cost: 2120, surface: "構成".into() },
+            RawJaEntry { reading: "する".into(), lid: 4, rid: 4, cost: 1200, surface: "する".into() },
+        ];
+        let en_entries = vec![
+            RawEnEntry { key: "api".into(), surface: "API".into(), base_cost: 1800, flags: EN_FLAG_DEV_GLOSSARY | EN_FLAG_UPPER_ONLY },
+            RawEnEntry { key: "unity".into(), surface: "Unity".into(), base_cost: 1800, flags: EN_FLAG_COMMON_TIER35 | EN_FLAG_DEV_GLOSSARY },
+            RawEnEntry { key: "ue".into(), surface: "UE".into(), base_cost: 1800, flags: EN_FLAG_DEV_GLOSSARY | EN_FLAG_UPPER_ONLY },
+        ];
+        let (bytes, _) = build_dict_from_parts(
+            pos_size,
+            special,
+            &pos_classes,
+            &conn,
+            ja_entries,
+            Vec::new(),
+            en_entries,
+        )
+        .expect("build determinism test dict");
+        let dict = Arc::new(Dictionary::from_bytes(bytes).expect("open dict"));
+
+        let inputs = [
+            "きょうはいいてんきです",
+            "3Dもでる",
+            "APIのしよう",
+            "UE5とUnity6のちがいは?",
+            "こうせいする",
+        ];
+
+        let run_and_hash = move |d: &Dictionary| -> u64 {
+            let store = UserStore::new();
+            let opts = ConvertOptions {
+                flush_trailing_n: true,
+                apply_right_boundary: false,
+                ..Default::default()
+            };
+            let mut h: u64 = 0xcbf29ce484222325;
+            for input in inputs {
+                let cands = convert_nbest(input, d, &store, &opts, 5, &[]);
+                assert!(!cands.is_empty(), "empty lattice result for {input}");
+                for cand in cands {
+                    for &b in cand.surface.as_bytes() {
+                        h ^= b as u64;
+                        h = h.wrapping_mul(0x100000001b3);
+                    }
+                    for &b in &cand.total_cost.to_le_bytes() {
+                        h ^= b as u64;
+                        h = h.wrapping_mul(0x100000001b3);
+                    }
+                }
+            }
+            h
+        };
+
+        let baseline = run_and_hash(&dict);
+        for run in 0..4 {
+            assert_eq!(run_and_hash(&dict), baseline, "single-thread drift on run {run}");
+        }
+
+        let mut handles = Vec::new();
+        for _ in 0..4 {
+            let d = Arc::clone(&dict);
+            handles.push(std::thread::spawn(move || {
+                (0..4).map(|_| run_and_hash(&d)).collect::<Vec<_>>()
+            }));
+        }
+        for (tid, handle) in handles.into_iter().enumerate() {
+            for (run, h) in handle.join().expect("thread join").into_iter().enumerate() {
+                assert_eq!(h, baseline, "thread {tid} run {run} hash mismatch");
+            }
+        }
     }
 }

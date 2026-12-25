@@ -111,9 +111,38 @@ pub struct ScratchAndKv {
     bup: Vec<Vec<f32>>,
     bxq: Vec<QuantizedVec>,
     blogits: Vec<Vec<f32>>,
+    seq_order: Vec<usize>,
+    seq_prev_forwarded: Vec<u32>,
+    seq_prev_cum_lp: Vec<f32>,
 }
 
 const PREFILL_BATCH_CHUNK: usize = 16;
+
+#[inline]
+#[allow(clippy::too_many_arguments)]
+fn matvec_batch_rows(
+    w_data: &[u8],
+    rows: usize,
+    cols: usize,
+    ty: GgmlType,
+    xs_f_vecs: &[Vec<f32>],
+    xs_q: &[QuantizedVec],
+    outs_vecs: &mut [Vec<f32>],
+) {
+    let n = xs_q.len();
+    assert!(n <= PREFILL_BATCH_CHUNK);
+    debug_assert_eq!(xs_f_vecs.len(), n);
+    debug_assert_eq!(outs_vecs.len(), n);
+    let mut xs_f: [&[f32]; PREFILL_BATCH_CHUNK] = [&[]; PREFILL_BATCH_CHUNK];
+    for (dst, src) in xs_f.iter_mut().zip(xs_f_vecs.iter()) {
+        *dst = src.as_slice();
+    }
+    let mut outs: [&mut [f32]; PREFILL_BATCH_CHUNK] = Default::default();
+    for (dst, src) in outs.iter_mut().zip(outs_vecs.iter_mut()) {
+        *dst = src.as_mut_slice();
+    }
+    matvec_batch(w_data, rows, cols, ty, &xs_f[..n], xs_q, &mut outs[..n]);
+}
 
 impl Clone for ScratchAndKv {
     fn clone(&self) -> Self {
@@ -145,6 +174,9 @@ impl Clone for ScratchAndKv {
             bup: Vec::new(),
             bxq: Vec::new(),
             blogits: Vec::new(),
+            seq_order: Vec::new(),
+            seq_prev_forwarded: Vec::new(),
+            seq_prev_cum_lp: Vec::new(),
         }
     }
 }
@@ -186,6 +218,9 @@ impl ScratchAndKv {
             bup: Vec::new(),
             bxq: Vec::new(),
             blogits: Vec::new(),
+            seq_order: Vec::new(),
+            seq_prev_forwarded: Vec::new(),
+            seq_prev_cum_lp: Vec::new(),
         }
     }
 
@@ -272,6 +307,9 @@ impl ScratchAndKv {
             bup: Vec::new(),
             bxq: Vec::new(),
             blogits: Vec::new(),
+            seq_order: Vec::new(),
+            seq_prev_forwarded: Vec::new(),
+            seq_prev_cum_lp: Vec::new(),
         }
     }
 
@@ -703,14 +741,7 @@ impl LlamaModel {
 
     #[inline]
     fn tensor_slice(&self, w: &TensorWeight) -> &[u8] {
-        // Compute directly from memory map via GgufInfo lookup
-        let dummy = crate::gguf::TensorInfo {
-            dims: vec![w.dims[0], w.dims[1]],
-            ggml_type: w.ty,
-            byte_offset: w.offset,
-            byte_len: w.len,
-        };
-        self.gguf.tensor_bytes(&dummy)
+        self.gguf.tensor_bytes_range(w.offset, w.len)
     }
 
     #[inline]
@@ -995,39 +1026,33 @@ impl LlamaModel {
                     quantize_row_q8_0(&st.bxb[t], &mut st.bxq[t]);
                 }
 
-                {
-                    let xs_f: Vec<&[f32]> = st.bxb[..chunk_len].iter().map(|v| v.as_slice()).collect();
-                    let mut outs_q: Vec<&mut [f32]> = st.bq[..chunk_len].iter_mut().map(|v| v.as_mut_slice()).collect();
-                    matvec_batch(
-                        self.tensor_slice(&layer.wq),
-                        q_dim,
-                        dim,
-                        layer.wq.ty,
-                        &xs_f,
-                        &st.bxq[..chunk_len],
-                        &mut outs_q,
-                    );
-                    let mut outs_k: Vec<&mut [f32]> = st.bk[..chunk_len].iter_mut().map(|v| v.as_mut_slice()).collect();
-                    matvec_batch(
-                        self.tensor_slice(&layer.wk),
-                        kv_dim,
-                        dim,
-                        layer.wk.ty,
-                        &xs_f,
-                        &st.bxq[..chunk_len],
-                        &mut outs_k,
-                    );
-                    let mut outs_v: Vec<&mut [f32]> = st.bv[..chunk_len].iter_mut().map(|v| v.as_mut_slice()).collect();
-                    matvec_batch(
-                        self.tensor_slice(&layer.wv),
-                        kv_dim,
-                        dim,
-                        layer.wv.ty,
-                        &xs_f,
-                        &st.bxq[..chunk_len],
-                        &mut outs_v,
-                    );
-                }
+                matvec_batch_rows(
+                    self.tensor_slice(&layer.wq),
+                    q_dim,
+                    dim,
+                    layer.wq.ty,
+                    &st.bxb[..chunk_len],
+                    &st.bxq[..chunk_len],
+                    &mut st.bq[..chunk_len],
+                );
+                matvec_batch_rows(
+                    self.tensor_slice(&layer.wk),
+                    kv_dim,
+                    dim,
+                    layer.wk.ty,
+                    &st.bxb[..chunk_len],
+                    &st.bxq[..chunk_len],
+                    &mut st.bk[..chunk_len],
+                );
+                matvec_batch_rows(
+                    self.tensor_slice(&layer.wv),
+                    kv_dim,
+                    dim,
+                    layer.wv.ty,
+                    &st.bxb[..chunk_len],
+                    &st.bxq[..chunk_len],
+                    &mut st.bv[..chunk_len],
+                );
 
                 for t in 0..chunk_len {
                     let pos = chunk_pos + t;
@@ -1099,19 +1124,15 @@ impl LlamaModel {
                     quantize_row_q8_0(&st.bxb[t], &mut st.bxq[t]);
                 }
 
-                {
-                    let xs_f: Vec<&[f32]> = st.bxb[..chunk_len].iter().map(|v| v.as_slice()).collect();
-                    let mut outs_o: Vec<&mut [f32]> = st.bxb2[..chunk_len].iter_mut().map(|v| v.as_mut_slice()).collect();
-                    matvec_batch(
-                        self.tensor_slice(&layer.wo),
-                        dim,
-                        q_dim,
-                        layer.wo.ty,
-                        &xs_f,
-                        &st.bxq[..chunk_len],
-                        &mut outs_o,
-                    );
-                }
+                matvec_batch_rows(
+                    self.tensor_slice(&layer.wo),
+                    dim,
+                    q_dim,
+                    layer.wo.ty,
+                    &st.bxb[..chunk_len],
+                    &st.bxq[..chunk_len],
+                    &mut st.bxb2[..chunk_len],
+                );
 
                 for t in 0..chunk_len {
                     for i in 0..dim {
@@ -1121,29 +1142,24 @@ impl LlamaModel {
                     quantize_row_q8_0(&st.bxb[t], &mut st.bxq[t]);
                 }
 
-                {
-                    let xs_f: Vec<&[f32]> = st.bxb[..chunk_len].iter().map(|v| v.as_slice()).collect();
-                    let mut outs_g: Vec<&mut [f32]> = st.bgate[..chunk_len].iter_mut().map(|v| v.as_mut_slice()).collect();
-                    matvec_batch(
-                        self.tensor_slice(&layer.w_gate),
-                        ffn_dim,
-                        dim,
-                        layer.w_gate.ty,
-                        &xs_f,
-                        &st.bxq[..chunk_len],
-                        &mut outs_g,
-                    );
-                    let mut outs_u: Vec<&mut [f32]> = st.bup[..chunk_len].iter_mut().map(|v| v.as_mut_slice()).collect();
-                    matvec_batch(
-                        self.tensor_slice(&layer.w_up),
-                        ffn_dim,
-                        dim,
-                        layer.w_up.ty,
-                        &xs_f,
-                        &st.bxq[..chunk_len],
-                        &mut outs_u,
-                    );
-                }
+                matvec_batch_rows(
+                    self.tensor_slice(&layer.w_gate),
+                    ffn_dim,
+                    dim,
+                    layer.w_gate.ty,
+                    &st.bxb[..chunk_len],
+                    &st.bxq[..chunk_len],
+                    &mut st.bgate[..chunk_len],
+                );
+                matvec_batch_rows(
+                    self.tensor_slice(&layer.w_up),
+                    ffn_dim,
+                    dim,
+                    layer.w_up.ty,
+                    &st.bxb[..chunk_len],
+                    &st.bxq[..chunk_len],
+                    &mut st.bup[..chunk_len],
+                );
 
                 for t in 0..chunk_len {
                     for i in 0..ffn_dim {
@@ -1154,19 +1170,15 @@ impl LlamaModel {
                     quantize_row_q8_0(&st.bgate[t], &mut st.bxq[t]);
                 }
 
-                {
-                    let xs_f: Vec<&[f32]> = st.bgate[..chunk_len].iter().map(|v| v.as_slice()).collect();
-                    let mut outs_d: Vec<&mut [f32]> = st.bxb2[..chunk_len].iter_mut().map(|v| v.as_mut_slice()).collect();
-                    matvec_batch(
-                        self.tensor_slice(&layer.w_down),
-                        dim,
-                        ffn_dim,
-                        layer.w_down.ty,
-                        &xs_f,
-                        &st.bxq[..chunk_len],
-                        &mut outs_d,
-                    );
-                }
+                matvec_batch_rows(
+                    self.tensor_slice(&layer.w_down),
+                    dim,
+                    ffn_dim,
+                    layer.w_down.ty,
+                    &st.bgate[..chunk_len],
+                    &st.bxq[..chunk_len],
+                    &mut st.bxb2[..chunk_len],
+                );
 
                 for t in 0..chunk_len {
                     for i in 0..dim {
@@ -1282,13 +1294,17 @@ impl LlamaModel {
 
         // Sort lexicographically by token IDs to maximize longest-common-prefix (LCP) KV reuse
         // while keeping exact bit-for-bit identical output scores at original candidate indices.
-        let mut order: Vec<usize> = (0..candidates_tokens.len()).collect();
+        let mut order = std::mem::take(&mut st.seq_order);
+        order.clear();
+        order.extend(0..candidates_tokens.len());
         order.sort_by(|&a, &b| candidates_tokens[a].cmp(&candidates_tokens[b]));
 
-        let mut prev_forwarded: Vec<u32> = Vec::new();
-        let mut prev_cum_lp: Vec<f32> = Vec::new();
+        let mut prev_forwarded = std::mem::take(&mut st.seq_prev_forwarded);
+        prev_forwarded.clear();
+        let mut prev_cum_lp = std::mem::take(&mut st.seq_prev_cum_lp);
+        prev_cum_lp.clear();
 
-        for c_idx in order {
+        for &c_idx in &order {
             let c_toks = &candidates_tokens[c_idx];
             if c_toks.is_empty() {
                 continue;
@@ -1351,6 +1367,9 @@ impl LlamaModel {
                 log_prob
             };
         }
+        st.seq_order = order;
+        st.seq_prev_forwarded = prev_forwarded;
+        st.seq_prev_cum_lp = prev_cum_lp;
         out
     }
 
@@ -1657,49 +1676,33 @@ impl LlamaModel {
                     quantize_row_q8_0(&st.bxb[t], &mut st.bxq[t]);
                 }
 
-                {
-                    let xs_f: Vec<&[f32]> =
-                        st.bxb[..chunk_len].iter().map(|v| v.as_slice()).collect();
-                    let mut outs_q: Vec<&mut [f32]> = st.bq[..chunk_len]
-                        .iter_mut()
-                        .map(|v| v.as_mut_slice())
-                        .collect();
-                    matvec_batch(
-                        self.tensor_slice(&layer.wq),
-                        q_dim,
-                        dim,
-                        layer.wq.ty,
-                        &xs_f,
-                        &st.bxq[..chunk_len],
-                        &mut outs_q,
-                    );
-                    let mut outs_k: Vec<&mut [f32]> = st.bk[..chunk_len]
-                        .iter_mut()
-                        .map(|v| v.as_mut_slice())
-                        .collect();
-                    matvec_batch(
-                        self.tensor_slice(&layer.wk),
-                        kv_dim,
-                        dim,
-                        layer.wk.ty,
-                        &xs_f,
-                        &st.bxq[..chunk_len],
-                        &mut outs_k,
-                    );
-                    let mut outs_v: Vec<&mut [f32]> = st.bv[..chunk_len]
-                        .iter_mut()
-                        .map(|v| v.as_mut_slice())
-                        .collect();
-                    matvec_batch(
-                        self.tensor_slice(&layer.wv),
-                        kv_dim,
-                        dim,
-                        layer.wv.ty,
-                        &xs_f,
-                        &st.bxq[..chunk_len],
-                        &mut outs_v,
-                    );
-                }
+                matvec_batch_rows(
+                    self.tensor_slice(&layer.wq),
+                    q_dim,
+                    dim,
+                    layer.wq.ty,
+                    &st.bxb[..chunk_len],
+                    &st.bxq[..chunk_len],
+                    &mut st.bq[..chunk_len],
+                );
+                matvec_batch_rows(
+                    self.tensor_slice(&layer.wk),
+                    kv_dim,
+                    dim,
+                    layer.wk.ty,
+                    &st.bxb[..chunk_len],
+                    &st.bxq[..chunk_len],
+                    &mut st.bk[..chunk_len],
+                );
+                matvec_batch_rows(
+                    self.tensor_slice(&layer.wv),
+                    kv_dim,
+                    dim,
+                    layer.wv.ty,
+                    &st.bxb[..chunk_len],
+                    &st.bxq[..chunk_len],
+                    &mut st.bv[..chunk_len],
+                );
 
                 for t in 0..chunk_len {
                     let rope_pos = bfs_rope_pos[offset + t];
@@ -1792,23 +1795,15 @@ impl LlamaModel {
                     quantize_row_q8_0(&st.bxb[t], &mut st.bxq[t]);
                 }
 
-                {
-                    let xs_f: Vec<&[f32]> =
-                        st.bxb[..chunk_len].iter().map(|v| v.as_slice()).collect();
-                    let mut outs_o: Vec<&mut [f32]> = st.bxb2[..chunk_len]
-                        .iter_mut()
-                        .map(|v| v.as_mut_slice())
-                        .collect();
-                    matvec_batch(
-                        self.tensor_slice(&layer.wo),
-                        dim,
-                        q_dim,
-                        layer.wo.ty,
-                        &xs_f,
-                        &st.bxq[..chunk_len],
-                        &mut outs_o,
-                    );
-                }
+                matvec_batch_rows(
+                    self.tensor_slice(&layer.wo),
+                    dim,
+                    q_dim,
+                    layer.wo.ty,
+                    &st.bxb[..chunk_len],
+                    &st.bxq[..chunk_len],
+                    &mut st.bxb2[..chunk_len],
+                );
 
                 for t in 0..chunk_len {
                     for i in 0..dim {
@@ -1818,36 +1813,24 @@ impl LlamaModel {
                     quantize_row_q8_0(&st.bxb[t], &mut st.bxq[t]);
                 }
 
-                {
-                    let xs_f: Vec<&[f32]> =
-                        st.bxb[..chunk_len].iter().map(|v| v.as_slice()).collect();
-                    let mut outs_g: Vec<&mut [f32]> = st.bgate[..chunk_len]
-                        .iter_mut()
-                        .map(|v| v.as_mut_slice())
-                        .collect();
-                    matvec_batch(
-                        self.tensor_slice(&layer.w_gate),
-                        ffn_dim,
-                        dim,
-                        layer.w_gate.ty,
-                        &xs_f,
-                        &st.bxq[..chunk_len],
-                        &mut outs_g,
-                    );
-                    let mut outs_u: Vec<&mut [f32]> = st.bup[..chunk_len]
-                        .iter_mut()
-                        .map(|v| v.as_mut_slice())
-                        .collect();
-                    matvec_batch(
-                        self.tensor_slice(&layer.w_up),
-                        ffn_dim,
-                        dim,
-                        layer.w_up.ty,
-                        &xs_f,
-                        &st.bxq[..chunk_len],
-                        &mut outs_u,
-                    );
-                }
+                matvec_batch_rows(
+                    self.tensor_slice(&layer.w_gate),
+                    ffn_dim,
+                    dim,
+                    layer.w_gate.ty,
+                    &st.bxb[..chunk_len],
+                    &st.bxq[..chunk_len],
+                    &mut st.bgate[..chunk_len],
+                );
+                matvec_batch_rows(
+                    self.tensor_slice(&layer.w_up),
+                    ffn_dim,
+                    dim,
+                    layer.w_up.ty,
+                    &st.bxb[..chunk_len],
+                    &st.bxq[..chunk_len],
+                    &mut st.bup[..chunk_len],
+                );
 
                 for t in 0..chunk_len {
                     for i in 0..ffn_dim {
@@ -1858,23 +1841,15 @@ impl LlamaModel {
                     quantize_row_q8_0(&st.bgate[t], &mut st.bxq[t]);
                 }
 
-                {
-                    let xs_f: Vec<&[f32]> =
-                        st.bgate[..chunk_len].iter().map(|v| v.as_slice()).collect();
-                    let mut outs_d: Vec<&mut [f32]> = st.bxb2[..chunk_len]
-                        .iter_mut()
-                        .map(|v| v.as_mut_slice())
-                        .collect();
-                    matvec_batch(
-                        self.tensor_slice(&layer.w_down),
-                        dim,
-                        ffn_dim,
-                        layer.w_down.ty,
-                        &xs_f,
-                        &st.bxq[..chunk_len],
-                        &mut outs_d,
-                    );
-                }
+                matvec_batch_rows(
+                    self.tensor_slice(&layer.w_down),
+                    dim,
+                    ffn_dim,
+                    layer.w_down.ty,
+                    &st.bgate[..chunk_len],
+                    &st.bxq[..chunk_len],
+                    &mut st.bxb2[..chunk_len],
+                );
 
                 for t in 0..chunk_len {
                     for i in 0..dim {
@@ -1887,23 +1862,15 @@ impl LlamaModel {
                 self.rms_norm(&mut st.bxb[t], &st.bx[t], &self.output_norm);
                 quantize_row_q8_0(&st.bxb[t], &mut st.bxq[t]);
             }
-            {
-                let xs_f: Vec<&[f32]> =
-                    st.bxb[..chunk_len].iter().map(|v| v.as_slice()).collect();
-                let mut outs_l: Vec<&mut [f32]> = st.blogits[..chunk_len]
-                    .iter_mut()
-                    .map(|v| v.as_mut_slice())
-                    .collect();
-                matvec_batch(
-                    self.tensor_slice(head_weight),
-                    self.cfg.vocab_size,
-                    dim,
-                    head_weight.ty,
-                    &xs_f,
-                    &st.bxq[..chunk_len],
-                    &mut outs_l,
-                );
-            }
+            matvec_batch_rows(
+                self.tensor_slice(head_weight),
+                self.cfg.vocab_size,
+                dim,
+                head_weight.ty,
+                &st.bxb[..chunk_len],
+                &st.bxq[..chunk_len],
+                &mut st.blogits[..chunk_len],
+            );
             for (t, logits) in st.blogits.iter().enumerate().take(chunk_len) {
                 let u = offset + t;
                 if unique_next_tokens[u].is_empty() {
@@ -1937,6 +1904,17 @@ impl LlamaModel {
             extra_deltas[e_idx] = Some((div_pos, d));
         }
         (out, extra_deltas)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn score_batch_shared_prefix_seq_for_test(
+        &self,
+        prefix_tokens: &[u32],
+        candidates_tokens: &[Vec<u32>],
+        st: &mut ScratchAndKv,
+        normalize_len: bool,
+    ) -> Vec<f32> {
+        self.score_batch_shared_prefix_seq(prefix_tokens, candidates_tokens, st, normalize_len)
     }
 
     #[cfg(test)]

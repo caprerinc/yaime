@@ -26,3 +26,8 @@ yaime-spacing = { path = "crates/yaime-spacing" }
 yaime-lattice = { path = "crates/yaime-lattice" }
 yaime-reranker = { path = "crates/yaime-reranker" }
 yaime-core = { path = "crates/yaime-core" }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1

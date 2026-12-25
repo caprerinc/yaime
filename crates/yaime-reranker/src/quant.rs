@@ -1103,7 +1103,7 @@ unsafe fn matvec_batch_range(
 
 const SPIN_ITERS: usize = 50_000;
 
-struct MatvecPool {
+pub(crate) struct MatvecPool {
     n_workers: usize,
     dispatch_lock: std::sync::Mutex<()>,
     job: std::cell::UnsafeCell<SharedJob>,
@@ -1111,6 +1111,8 @@ struct MatvecPool {
     remaining: std::sync::atomic::AtomicUsize,
     sleepers: std::sync::atomic::AtomicUsize,
     caller_sleeping: std::sync::atomic::AtomicBool,
+    shutdown: std::sync::atomic::AtomicBool,
+    workers: std::sync::Mutex<Vec<std::thread::JoinHandle<()>>>,
     work_mu: std::sync::Mutex<()>,
     done_mu: std::sync::Mutex<()>,
     work_cv: std::sync::Condvar,
@@ -1121,25 +1123,10 @@ struct MatvecPool {
 // read-only by workers after observing the new `generation`, and never mutated again until `remaining == 0`.
 unsafe impl Sync for MatvecPool {}
 
-fn configured_matvec_threads() -> usize {
-    if let Ok(raw) = std::env::var("YAIME_MATVEC_THREADS") {
-        if let Ok(parsed) = raw.trim().parse::<usize>() {
-            return parsed.clamp(1, 16);
-        }
-    }
-    std::thread::available_parallelism()
-        .map(|n| n.get())
-        .unwrap_or(1)
-        .clamp(1, 4)
-}
-
-static MATVEC_POOL: std::sync::OnceLock<std::sync::Arc<MatvecPool>> = std::sync::OnceLock::new();
-
-fn global_matvec_pool() -> &'static std::sync::Arc<MatvecPool> {
-    MATVEC_POOL.get_or_init(|| {
-        let total_threads = configured_matvec_threads();
+impl MatvecPool {
+    pub(crate) fn new(total_threads: usize) -> std::sync::Arc<Self> {
         let n_workers = total_threads.saturating_sub(1);
-        let pool = std::sync::Arc::new(MatvecPool {
+        let pool = std::sync::Arc::new(Self {
             n_workers,
             dispatch_lock: std::sync::Mutex::new(()),
             job: std::cell::UnsafeCell::new(SharedJob::default()),
@@ -1147,14 +1134,17 @@ fn global_matvec_pool() -> &'static std::sync::Arc<MatvecPool> {
             remaining: std::sync::atomic::AtomicUsize::new(0),
             sleepers: std::sync::atomic::AtomicUsize::new(0),
             caller_sleeping: std::sync::atomic::AtomicBool::new(false),
+            shutdown: std::sync::atomic::AtomicBool::new(false),
+            workers: std::sync::Mutex::new(Vec::with_capacity(n_workers)),
             work_mu: std::sync::Mutex::new(()),
             done_mu: std::sync::Mutex::new(()),
             work_cv: std::sync::Condvar::new(),
             done_cv: std::sync::Condvar::new(),
         });
+        let mut handles = Vec::with_capacity(n_workers);
         for worker_id in 0..n_workers {
             let p = std::sync::Arc::clone(&pool);
-            let _ = std::thread::Builder::new()
+            if let Ok(handle) = std::thread::Builder::new()
                 .name(format!("yaime-matvec-{}", worker_id))
                 .spawn(move || {
                     use std::sync::atomic::Ordering;
@@ -1177,10 +1167,17 @@ fn global_matvec_pool() -> &'static std::sync::Arc<MatvecPool> {
                                     if cur_gen != last_gen {
                                         break;
                                     }
+                                    if p.shutdown.load(Ordering::SeqCst) {
+                                        p.sleepers.fetch_sub(1, Ordering::SeqCst);
+                                        return;
+                                    }
                                     g = p.work_cv.wait(g).unwrap_or_else(|e| e.into_inner());
                                 }
                                 p.sleepers.fetch_sub(1, Ordering::SeqCst);
                             }
+                        }
+                        if p.shutdown.load(Ordering::Acquire) {
+                            return;
                         }
                         last_gen = cur_gen;
                         // Safety: `generation` publish guarantees `job` initialized and immutable
@@ -1241,14 +1238,76 @@ fn global_matvec_pool() -> &'static std::sync::Arc<MatvecPool> {
                             p.done_cv.notify_all();
                         }
                     }
-                });
+                })
+            {
+                handles.push(handle);
+            }
         }
+        *pool.workers.lock().unwrap_or_else(|e| e.into_inner()) = handles;
         pool
-    })
+    }
 }
 
-/// Computes `out[row] = dot(W[row, :], x)` where W is `(rows, cols)` stored row-major.
-pub fn matvec(
+#[cfg_attr(not(test), allow(dead_code))]
+pub(crate) struct MatvecPoolHandle {
+    pool: std::sync::Arc<MatvecPool>,
+    handles: Vec<std::thread::JoinHandle<()>>,
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+impl MatvecPoolHandle {
+    pub(crate) fn new(total_threads: usize) -> Self {
+        let pool = MatvecPool::new(total_threads);
+        let handles = std::mem::take(&mut *pool.workers.lock().unwrap_or_else(|e| e.into_inner()));
+        Self { pool, handles }
+    }
+
+    pub(crate) fn pool(&self) -> &MatvecPool {
+        &self.pool
+    }
+}
+
+impl Drop for MatvecPoolHandle {
+    fn drop(&mut self) {
+        use std::sync::atomic::Ordering;
+        {
+            let _dispatch_guard = self
+                .pool
+                .dispatch_lock
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            self.pool.shutdown.store(true, Ordering::SeqCst);
+            self.pool.generation.fetch_add(1, Ordering::SeqCst);
+            let _work_guard = self.pool.work_mu.lock().unwrap_or_else(|e| e.into_inner());
+            self.pool.work_cv.notify_all();
+        }
+        for handle in self.handles.drain(..) {
+            let _ = handle.join();
+        }
+    }
+}
+
+fn configured_matvec_threads() -> usize {
+    if let Ok(raw) = std::env::var("YAIME_MATVEC_THREADS") {
+        if let Ok(parsed) = raw.trim().parse::<usize>() {
+            return parsed.clamp(1, 16);
+        }
+    }
+    std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1)
+        .clamp(1, 4)
+}
+
+static MATVEC_POOL: std::sync::OnceLock<std::sync::Arc<MatvecPool>> = std::sync::OnceLock::new();
+
+fn global_matvec_pool() -> &'static std::sync::Arc<MatvecPool> {
+    MATVEC_POOL.get_or_init(|| MatvecPool::new(configured_matvec_threads()))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn matvec_with_pool(
+    pool: &MatvecPool,
     w_data: &[u8],
     rows: usize,
     cols: usize,
@@ -1296,7 +1355,6 @@ pub fn matvec(
         }
     }
 
-    let pool = global_matvec_pool();
     if pool.n_workers > 0 && rows >= 256 && rows.saturating_mul(cols) >= 131_072 {
         if let Ok(_dispatch_guard) = pool.dispatch_lock.try_lock() {
             // Safety: `dispatch_lock` serializes writes and previous generation's `remaining == 0`.
@@ -1362,8 +1420,22 @@ pub fn matvec(
     matvec_range(w_data, 0..rows, row_bytes, ty, x_f32, x_q, out);
 }
 
-/// Computes `outs[t][row] = dot(W[row, :], xs[t])` streaming each weight row once per 4 tokens.
-pub fn matvec_batch(
+/// Computes `out[row] = dot(W[row, :], x)` where W is `(rows, cols)` stored row-major.
+pub fn matvec(
+    w_data: &[u8],
+    rows: usize,
+    cols: usize,
+    ty: GgmlType,
+    x_f32: &[f32],
+    x_q: &QuantizedVec,
+    out: &mut [f32],
+) {
+    matvec_with_pool(global_matvec_pool(), w_data, rows, cols, ty, x_f32, x_q, out);
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn matvec_batch_with_pool(
+    pool: &MatvecPool,
     w_data: &[u8],
     rows: usize,
     cols: usize,
@@ -1381,7 +1453,7 @@ pub fn matvec_batch(
         return;
     }
     if t_total == 1 {
-        matvec(w_data, rows, cols, ty, xs_f32[0], &xs_q[0], outs[0]);
+        matvec_with_pool(pool, w_data, rows, cols, ty, xs_f32[0], &xs_q[0], outs[0]);
         return;
     }
 
@@ -1414,7 +1486,6 @@ pub fn matvec_batch(
         }
         let q_slice = &xs_q[chunk_start..chunk_start + count];
 
-        let pool = global_matvec_pool();
         let mut dispatched = false;
         if pool.n_workers > 0 && rows >= 128 && rows.saturating_mul(cols) >= 65_536 {
             if let Ok(_dispatch_guard) = pool.dispatch_lock.try_lock() {
@@ -1494,5 +1565,224 @@ pub fn matvec_batch(
             }
         }
         chunk_start += count;
+    }
+}
+
+/// Computes `outs[t][row] = dot(W[row, :], xs[t])` streaming each weight row once per 4 tokens.
+pub fn matvec_batch(
+    w_data: &[u8],
+    rows: usize,
+    cols: usize,
+    ty: GgmlType,
+    xs_f32: &[&[f32]],
+    xs_q: &[QuantizedVec],
+    outs: &mut [&mut [f32]],
+) {
+    matvec_batch_with_pool(
+        global_matvec_pool(),
+        w_data,
+        rows,
+        cols,
+        ty,
+        xs_f32,
+        xs_q,
+        outs,
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct XorShift64(u64);
+
+    impl XorShift64 {
+        fn next_u64(&mut self) -> u64 {
+            let mut x = self.0;
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            self.0 = x;
+            x
+        }
+
+        fn next_f32(&mut self, scale: f32) -> f32 {
+            let v = (self.next_u64() >> 40) as f32 / ((1u32 << 24) as f32);
+            (v * 2.0 - 1.0) * scale
+        }
+    }
+
+    fn f32_to_f16_bits(val: f32) -> u16 {
+        let bits = val.to_bits();
+        let sign = ((bits >> 16) & 0x8000) as u16;
+        let exp = ((bits >> 23) & 0xFF) as i32 - 127 + 15;
+        let mant = (bits >> 13) & 0x03FF;
+        if val == 0.0 || exp <= 0 {
+            return sign;
+        }
+        if exp >= 31 {
+            return sign | 0x7C00;
+        }
+        sign | ((exp as u16) << 10) | (mant as u16)
+    }
+
+    fn fnv1a_f32_slices(slices: &[&[f32]]) -> u64 {
+        let mut h: u64 = 0xcbf29ce484222325;
+        for slice in slices {
+            for &v in *slice {
+                for &b in &v.to_bits().to_le_bytes() {
+                    h ^= b as u64;
+                    h = h.wrapping_mul(0x100000001b3);
+                }
+            }
+        }
+        h
+    }
+
+    fn make_weights(rng: &mut XorShift64, rows: usize, cols: usize, ty: GgmlType) -> Vec<u8> {
+        let bs = ty.block_size();
+        let n_blocks = (rows * cols) / bs;
+        let mut buf = Vec::with_capacity(n_blocks * ty.type_size());
+        match ty {
+            GgmlType::F32 => {
+                for _ in 0..rows * cols {
+                    buf.extend_from_slice(&rng.next_f32(1.0).to_le_bytes());
+                }
+            }
+            GgmlType::F16 => {
+                for _ in 0..rows * cols {
+                    buf.extend_from_slice(&f32_to_f16_bits(rng.next_f32(1.0)).to_le_bytes());
+                }
+            }
+            GgmlType::Q8_0 => {
+                for _ in 0..n_blocks {
+                    let d = f32_to_f16_bits(rng.next_f32(0.1).abs().max(0.005));
+                    buf.extend_from_slice(&d.to_le_bytes());
+                    for _ in 0..32 {
+                        let q = ((rng.next_u64() % 255) as i16 - 127) as i8;
+                        buf.push(q as u8);
+                    }
+                }
+            }
+            GgmlType::Q4K => {
+                for _ in 0..n_blocks {
+                    let d = f32_to_f16_bits(rng.next_f32(0.1).abs().max(0.005));
+                    let dm = f32_to_f16_bits(rng.next_f32(0.05).abs().max(0.002));
+                    buf.extend_from_slice(&d.to_le_bytes());
+                    buf.extend_from_slice(&dm.to_le_bytes());
+                    for _ in 0..12 {
+                        buf.push((rng.next_u64() & 0xFF) as u8);
+                    }
+                    for _ in 0..128 {
+                        buf.push((rng.next_u64() & 0xFF) as u8);
+                    }
+                }
+            }
+            GgmlType::Q6K => {
+                for _ in 0..n_blocks {
+                    for _ in 0..128 {
+                        buf.push((rng.next_u64() & 0xFF) as u8);
+                    }
+                    for _ in 0..64 {
+                        buf.push((rng.next_u64() & 0xFF) as u8);
+                    }
+                    for _ in 0..16 {
+                        let sc = ((rng.next_u64() % 255) as i16 - 127) as i8;
+                        buf.push(sc as u8);
+                    }
+                    let d = f32_to_f16_bits(rng.next_f32(0.1).abs().max(0.005));
+                    buf.extend_from_slice(&d.to_le_bytes());
+                }
+            }
+        }
+        buf
+    }
+
+    #[test]
+    fn test_matvec_bit_exact_determinism_across_threads() {
+        let mut rng = XorShift64(0x9E37_79B9_7F4A_7C15);
+        let cols = 512usize;
+        let single_rows = 512usize;
+        let batch_rows = 256usize;
+        let batch_n = 4usize;
+
+        let xs_f32: Vec<Vec<f32>> = (0..batch_n)
+            .map(|_| (0..cols).map(|_| rng.next_f32(2.0)).collect())
+            .collect();
+        let xs_q: Vec<QuantizedVec> = xs_f32
+            .iter()
+            .map(|x| {
+                let mut q = QuantizedVec::new();
+                quantize_row_q8_0(x, &mut q);
+                q
+            })
+            .collect();
+
+        let types = [
+            GgmlType::F32,
+            GgmlType::F16,
+            GgmlType::Q8_0,
+            GgmlType::Q4K,
+            GgmlType::Q6K,
+        ];
+        let thread_counts = [1usize, 2, 4, 8, 16];
+
+        for ty in types {
+            let w_single = make_weights(&mut rng, single_rows, cols, ty);
+            let w_batch = make_weights(&mut rng, batch_rows, cols, ty);
+
+            let mut expected_single_hash = None;
+            let mut expected_batch_hash = None;
+
+            for &threads in &thread_counts {
+                let handle = MatvecPoolHandle::new(threads);
+
+                let mut out_single = vec![0.0f32; single_rows];
+                matvec_with_pool(
+                    handle.pool(),
+                    &w_single,
+                    single_rows,
+                    cols,
+                    ty,
+                    &xs_f32[0],
+                    &xs_q[0],
+                    &mut out_single,
+                );
+                let h_single = fnv1a_f32_slices(&[out_single.as_slice()]);
+                match expected_single_hash {
+                    None => expected_single_hash = Some(h_single),
+                    Some(exp) => assert_eq!(
+                        h_single, exp,
+                        "matvec {:?} hash mismatch at {} threads",
+                        ty, threads
+                    ),
+                }
+
+                let xs_refs: Vec<&[f32]> = xs_f32.iter().map(|v| v.as_slice()).collect();
+                let mut outs_batch: Vec<Vec<f32>> = vec![vec![0.0f32; batch_rows]; batch_n];
+                let mut out_refs: Vec<&mut [f32]> =
+                    outs_batch.iter_mut().map(|v| v.as_mut_slice()).collect();
+                matvec_batch_with_pool(
+                    handle.pool(),
+                    &w_batch,
+                    batch_rows,
+                    cols,
+                    ty,
+                    &xs_refs,
+                    &xs_q,
+                    &mut out_refs,
+                );
+                let out_const_refs: Vec<&[f32]> = outs_batch.iter().map(|v| v.as_slice()).collect();
+                let h_batch = fnv1a_f32_slices(&out_const_refs);
+                match expected_batch_hash {
+                    None => expected_batch_hash = Some(h_batch),
+                    Some(exp) => assert_eq!(
+                        h_batch, exp,
+                        "matvec_batch {:?} hash mismatch at {} threads",
+                        ty, threads
+                    ),
+                }
+            }
+        }
     }
 }

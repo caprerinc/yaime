@@ -80,6 +80,9 @@ struct LmScoreCacheKey {
 struct RerankerState {
     scratch: ScratchAndKv,
     lm_scratch: ScratchAndKv,
+    prefix_buf: Vec<u32>,
+    cand_bufs: Vec<Vec<u32>>,
+    extra_bufs: Vec<Vec<u32>>,
     cache_order: VecDeque<CacheKey>,
     cache: HashMap<CacheKey, Vec<f32>>,
     convert_cache_order: VecDeque<ConvertCacheKey>,
@@ -400,6 +403,9 @@ impl NeuralReranker {
             state: Mutex::new(RerankerState {
                 scratch,
                 lm_scratch,
+                prefix_buf: Vec::new(),
+                cand_bufs: Vec::new(),
+                extra_bufs: Vec::new(),
                 cache_order: VecDeque::with_capacity(MAX_CACHE_ENTRIES),
                 cache: HashMap::with_capacity(MAX_CACHE_ENTRIES),
                 convert_cache_order: VecDeque::with_capacity(MAX_CACHE_ENTRIES),
@@ -558,13 +564,15 @@ impl NeuralReranker {
         self.build_kana_prompt_tokens_fitted_with_hist(left, reading, reserve_tail, &[])
     }
 
-    fn build_kana_prompt_tokens_fitted_with_hist(
+    fn fill_kana_prompt_tokens_fitted_with_hist(
         &self,
         left: &str,
         reading: &str,
         reserve_tail: usize,
         hist_frags: &[&str],
-    ) -> Vec<u32> {
+        out: &mut Vec<u32>,
+    ) {
+        out.clear();
         let norm_left = crate::tokenizer::normalize_context_text(left);
         let lead_sp = !self.tokenizer.is_dummy_prefix_disabled();
         let mut read_part = Vec::with_capacity(reading.chars().count() + 2);
@@ -613,13 +621,24 @@ impl NeuralReranker {
                 hist_part = self.encode_hist_tokens(hist_frags, &[], eff_max_hist);
             }
         }
-        let mut prompt_tokens =
-            Vec::with_capacity(1 + hist_part.len() + ctx_part.len() + read_part.len());
-        prompt_tokens.push(self.tokenizer.bos_id);
-        prompt_tokens.extend(hist_part);
-        prompt_tokens.extend(ctx_part);
-        prompt_tokens.extend(read_part);
-        prompt_tokens
+        out.reserve(1 + hist_part.len() + ctx_part.len() + read_part.len());
+        out.push(self.tokenizer.bos_id);
+        out.extend(hist_part);
+        out.extend(ctx_part);
+        out.extend(read_part);
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))]
+    fn build_kana_prompt_tokens_fitted_with_hist(
+        &self,
+        left: &str,
+        reading: &str,
+        reserve_tail: usize,
+        hist_frags: &[&str],
+    ) -> Vec<u32> {
+        let mut out = Vec::new();
+        self.fill_kana_prompt_tokens_fitted_with_hist(left, reading, reserve_tail, hist_frags, &mut out);
+        out
     }
 
     #[allow(dead_code)]
@@ -627,13 +646,17 @@ impl NeuralReranker {
         self.build_lm_prompt_tokens_fitted_with_hist(left, reserve_tail, &[])
     }
 
-    fn build_lm_prompt_tokens_fitted_with_hist(
+    fn fill_lm_prompt_tokens_fitted_with_hist(
         &self,
         left: &str,
         reserve_tail: usize,
         hist_frags: &[&str],
-    ) -> Option<Vec<u32>> {
-        let ctx_id = self.ctx_token_id?;
+        out: &mut Vec<u32>,
+    ) -> bool {
+        let Some(ctx_id) = self.ctx_token_id else {
+            return false;
+        };
+        out.clear();
         let norm_left = crate::tokenizer::normalize_context_text(left);
         let lead_sp = !self.tokenizer.is_dummy_prefix_disabled();
         let mut ctx_part = Vec::with_capacity(32);
@@ -662,11 +685,23 @@ impl NeuralReranker {
                 hist_part = self.encode_hist_tokens(hist_frags, &[], eff_max_hist);
             }
         }
-        let mut prompt_tokens = Vec::with_capacity(1 + hist_part.len() + ctx_part.len());
-        prompt_tokens.push(self.tokenizer.bos_id);
-        prompt_tokens.extend(hist_part);
-        prompt_tokens.extend(ctx_part);
-        Some(prompt_tokens)
+        out.reserve(1 + hist_part.len() + ctx_part.len());
+        out.push(self.tokenizer.bos_id);
+        out.extend(hist_part);
+        out.extend(ctx_part);
+        true
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))]
+    fn build_lm_prompt_tokens_fitted_with_hist(
+        &self,
+        left: &str,
+        reserve_tail: usize,
+        hist_frags: &[&str],
+    ) -> Option<Vec<u32>> {
+        let mut out = Vec::new();
+        self.fill_lm_prompt_tokens_fitted_with_hist(left, reserve_tail, hist_frags, &mut out)
+            .then_some(out)
     }
 
     pub fn convert_kana(&self, left_ctx: &str, reading: &str, beam_width: usize) -> Vec<String> {
@@ -863,29 +898,33 @@ impl NeuralReranker {
         }
 
         let lead_sp = !self.tokenizer.is_dummy_prefix_disabled();
-        let cand_tokens: Vec<Vec<u32>> = candidates
-            .iter()
-            .map(|c| {
-                let mut t = self.tokenizer.encode(c, lead_sp);
-                t.push(self.tokenizer.eos_id);
-                t
-            })
-            .collect();
+        let st = &mut *guard;
+        if st.cand_bufs.len() < candidates.len() {
+            st.cand_bufs.resize_with(candidates.len(), Vec::new);
+        }
+        for (i, c) in candidates.iter().enumerate() {
+            let buf = &mut st.cand_bufs[i];
+            buf.clear();
+            buf.extend(self.tokenizer.encode(c, lead_sp));
+            buf.push(self.tokenizer.eos_id);
+        }
+        let cand_tokens = &st.cand_bufs[..candidates.len()];
         let max_cand_len = cand_tokens.iter().map(|t| t.len()).max().unwrap_or(2);
-        let prefix_tokens = self.build_kana_prompt_tokens_fitted_with_hist(
+        self.fill_kana_prompt_tokens_fitted_with_hist(
             &left_norm,
             reading,
             max_cand_len.max(2),
             eff_hist,
+            &mut st.prefix_buf,
         );
-        if prefix_tokens.len() + 2 >= self.model.cfg.max_seq_len {
+        if st.prefix_buf.len() + 2 >= self.model.cfg.max_seq_len {
             return None;
         }
 
         let scores = self.model.score_batch_shared_prefix_raw(
-            &prefix_tokens,
-            &cand_tokens,
-            &mut guard.scratch,
+            &st.prefix_buf,
+            cand_tokens,
+            &mut st.scratch,
         );
         if scores.iter().all(|s| !s.is_finite()) {
             return None;
@@ -943,37 +982,43 @@ impl NeuralReranker {
         };
         let mut guard = self.state.lock().ok()?;
         let lead_sp = !self.tokenizer.is_dummy_prefix_disabled();
-        let cand_tokens: Vec<Vec<u32>> = candidates
-            .iter()
-            .map(|c| {
-                let mut t = self.tokenizer.encode(c, lead_sp);
-                t.push(self.tokenizer.eos_id);
-                t
-            })
-            .collect();
-        let extra_tokens: Vec<Vec<u32>> = extras
-            .iter()
-            .map(|c| {
-                let mut t = self.tokenizer.encode(c, lead_sp);
-                t.push(self.tokenizer.eos_id);
-                t
-            })
-            .collect();
+        let st = &mut *guard;
+        if st.cand_bufs.len() < candidates.len() {
+            st.cand_bufs.resize_with(candidates.len(), Vec::new);
+        }
+        for (i, c) in candidates.iter().enumerate() {
+            let buf = &mut st.cand_bufs[i];
+            buf.clear();
+            buf.extend(self.tokenizer.encode(c, lead_sp));
+            buf.push(self.tokenizer.eos_id);
+        }
+        if st.extra_bufs.len() < extras.len() {
+            st.extra_bufs.resize_with(extras.len(), Vec::new);
+        }
+        for (i, c) in extras.iter().enumerate() {
+            let buf = &mut st.extra_bufs[i];
+            buf.clear();
+            buf.extend(self.tokenizer.encode(c, lead_sp));
+            buf.push(self.tokenizer.eos_id);
+        }
+        let cand_tokens = &st.cand_bufs[..candidates.len()];
+        let extra_tokens = &st.extra_bufs[..extras.len()];
         let max_cand_len = cand_tokens.iter().map(|t| t.len()).max().unwrap_or(2);
-        let prefix_tokens = self.build_kana_prompt_tokens_fitted_with_hist(
+        self.fill_kana_prompt_tokens_fitted_with_hist(
             &left_norm,
             reading,
             max_cand_len.max(2),
             eff_hist,
+            &mut st.prefix_buf,
         );
-        if prefix_tokens.len() + 2 >= self.model.cfg.max_seq_len {
+        if st.prefix_buf.len() + 2 >= self.model.cfg.max_seq_len {
             return None;
         }
         let (scores, deltas) = self.model.score_batch_shared_prefix_raw_with_prefilter(
-            &prefix_tokens,
-            &cand_tokens,
-            &extra_tokens,
-            &mut guard.scratch,
+            &st.prefix_buf,
+            cand_tokens,
+            extra_tokens,
+            &mut st.scratch,
         );
         if scores.iter().all(|s| !s.is_finite()) {
             return None;
@@ -1023,46 +1068,54 @@ impl NeuralReranker {
         }
 
         let lead_sp = !self.tokenizer.is_dummy_prefix_disabled();
-        let cand_tokens: Vec<Vec<u32>> = candidates
-            .iter()
-            .map(|c| self.tokenizer.encode(c, lead_sp))
-            .collect();
+        let st = &mut *guard;
+        if st.cand_bufs.len() < candidates.len() {
+            st.cand_bufs.resize_with(candidates.len(), Vec::new);
+        }
+        for (i, c) in candidates.iter().enumerate() {
+            let buf = &mut st.cand_bufs[i];
+            buf.clear();
+            buf.extend(self.tokenizer.encode(c, lead_sp));
+        }
+        let cand_tokens = &st.cand_bufs[..candidates.len()];
         let max_cand_len = cand_tokens.iter().map(|t| t.len()).max().unwrap_or(2);
-        let prefix_tokens = self.build_lm_prompt_tokens_fitted_with_hist(
+        if !self.fill_lm_prompt_tokens_fitted_with_hist(
             &left_norm,
             max_cand_len.max(2),
             eff_hist,
-        )?;
-        if prefix_tokens.len() + 1 >= self.model.cfg.max_seq_len {
+            &mut st.prefix_buf,
+        ) {
+            return None;
+        }
+        if st.prefix_buf.len() + 1 >= self.model.cfg.max_seq_len {
             return None;
         }
 
         // Reuse already-prefilled K2K KV rows for the shared `<s>[<Y_HIST>...]<Y_CTX><left_ctx>`
-        // prefix (capped strictly below `prefix_tokens.len()` so `prefill_prefix` still computes
+        // prefix (capped strictly below `prefix_buf.len()` so `prefill_prefix` still computes
         // exact logits for the final LM prefix token).
-        let lm_cached = guard.lm_scratch.cached_prefix_tokens();
+        let lm_cached = st.lm_scratch.cached_prefix_tokens();
         let lm_lcp = lm_cached
             .iter()
-            .zip(prefix_tokens.iter())
+            .zip(st.prefix_buf.iter())
             .take_while(|(a, b)| a == b)
             .count();
-        let k2k_cached = guard.scratch.cached_prefix_tokens();
+        let k2k_cached = st.scratch.cached_prefix_tokens();
         let k2k_lcp = k2k_cached
             .iter()
-            .zip(prefix_tokens.iter())
+            .zip(st.prefix_buf.iter())
             .take_while(|(a, b)| a == b)
             .count()
-            .min(prefix_tokens.len().saturating_sub(1));
+            .min(st.prefix_buf.len().saturating_sub(1));
         if k2k_lcp > lm_lcp && k2k_lcp >= 2 {
             let kv_dim = self.model.cfg.n_kv_heads * self.model.cfg.head_dim;
-            let st = &mut *guard;
             st.lm_scratch.copy_prefix_kv_from(&st.scratch, k2k_lcp, kv_dim);
         }
 
         let scores = self.model.score_batch_shared_prefix_raw(
-            &prefix_tokens,
-            &cand_tokens,
-            &mut guard.lm_scratch,
+            &st.prefix_buf,
+            cand_tokens,
+            &mut st.lm_scratch,
         );
         if scores.iter().all(|s| !s.is_finite()) {
             return None;
@@ -2864,5 +2917,92 @@ mod tests {
             rr_on.build_lm_prompt_tokens_fitted_with_hist("今", 4, &[]),
             rr_on.build_lm_prompt_tokens_fitted("今", 4)
         );
+    }
+
+    fn fnv1a_f32_slice(vals: &[f32]) -> u64 {
+        let mut h: u64 = 0xcbf29ce484222325;
+        for &v in vals {
+            for &b in &v.to_bits().to_le_bytes() {
+                h ^= b as u64;
+                h = h.wrapping_mul(0x100000001b3);
+            }
+        }
+        h
+    }
+
+    #[test]
+    fn test_reranker_scratch_reuse_and_scoring_determinism() {
+        let tmp = std::env::temp_dir().join(format!("yaime-det-{}.gguf", std::process::id()));
+        std::fs::write(&tmp, build_nonzero_synthetic_gguf_2l()).unwrap();
+        let gguf = GgufFile::open(&tmp).unwrap();
+        let _ = std::fs::remove_file(&tmp);
+        let model = LlamaModel::from_gguf(gguf).unwrap();
+
+        let prefix = vec![1u32, 259, 260, 261, 262];
+        let candidates: Vec<Vec<u32>> = vec![
+            vec![263u32, 264, 265, 2],
+            vec![263u32, 264, 266, 2],
+            vec![264u32, 265, 267, 2],
+            vec![265u32, 266, 267, 2],
+        ];
+
+        // Repeated trie & sequential calls reuse ScratchAndKv buffers and produce bit-exact hashes.
+        let mut st_trie = ScratchAndKv::new(&model.cfg);
+        let mut st_seq = ScratchAndKv::new(&model.cfg);
+        let trie_0 = model.score_batch_shared_prefix_raw(&prefix, &candidates, &mut st_trie);
+        let seq_0 =
+            model.score_batch_shared_prefix_seq_for_test(&prefix, &candidates, &mut st_seq, false);
+        let trie_hash_0 = fnv1a_f32_slice(&trie_0);
+        let seq_hash_0 = fnv1a_f32_slice(&seq_0);
+
+        for (i, (&t, &s)) in trie_0.iter().zip(seq_0.iter()).enumerate() {
+            assert!(
+                (t - s).abs() < 1e-4,
+                "trie vs seq mismatch cand={i}: trie={t} seq={s}"
+            );
+        }
+
+        for iter in 0..4 {
+            let trie_i = model.score_batch_shared_prefix_raw(&prefix, &candidates, &mut st_trie);
+            let seq_i = model.score_batch_shared_prefix_seq_for_test(
+                &prefix,
+                &candidates,
+                &mut st_seq,
+                false,
+            );
+            assert_eq!(
+                fnv1a_f32_slice(&trie_i),
+                trie_hash_0,
+                "trie hash drift on iter {iter}"
+            );
+            assert_eq!(
+                fnv1a_f32_slice(&seq_i),
+                seq_hash_0,
+                "seq hash drift on iter {iter}"
+            );
+        }
+
+        // Also exercise NeuralReranker scratch reuse across shrinking/growing candidate lists.
+        let rr_tmp = std::env::temp_dir().join(format!("yaime-rr-det-{}.gguf", std::process::id()));
+        std::fs::write(&rr_tmp, build_synthetic_gguf(Some("kana2kanji"))).unwrap();
+        let rr = NeuralReranker::load_from_path(&rr_tmp).expect("load synthetic kana2kanji");
+        let _ = std::fs::remove_file(&rr_tmp);
+
+        let (k2k_a, deltas_a) = rr
+            .score_kana_candidates_and_prefilter("東京に", "きょう", &["今日", "京都", "東京"], &["京都"])
+            .expect("first uncached prefilter");
+        let hash_k2k_a = fnv1a_f32_slice(&k2k_a);
+        // Call with shorter candidate slice to ensure stale tail buffers are ignored cleanly.
+        let _ = rr
+            .score_kana_candidates_with_history("東京に", "きょう", &["今日"], &[])
+            .expect("short k2k");
+        let _ = rr
+            .score_lm_candidates_with_history("東京に", &["今日", "京都"], &[])
+            .expect("lm score");
+        let (k2k_b, deltas_b) = rr
+            .score_kana_candidates_and_prefilter("東京に", "きょう", &["今日", "京都", "東京"], &["京都"])
+            .expect("second uncached prefilter");
+        assert_eq!(fnv1a_f32_slice(&k2k_b), hash_k2k_a);
+        assert_eq!(deltas_a, deltas_b);
     }
 }

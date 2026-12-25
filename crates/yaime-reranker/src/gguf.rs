@@ -381,6 +381,10 @@ impl GgufFile {
     }
 
     pub fn tensor_bytes(&self, info: &TensorInfo) -> &[u8] {
-        &self.mmap[info.byte_offset..info.byte_offset + info.byte_len]
+        self.tensor_bytes_range(info.byte_offset, info.byte_len)
+    }
+
+    pub fn tensor_bytes_range(&self, byte_offset: usize, byte_len: usize) -> &[u8] {
+        &self.mmap[byte_offset..byte_offset + byte_len]
     }
 }
