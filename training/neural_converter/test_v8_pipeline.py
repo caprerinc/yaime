@@ -516,6 +516,134 @@ class TestV8Pipeline(unittest.TestCase):
             # Multi-reading row has K2K margin 4.0 >= 2.5, yet must NOT be LM-skipped
             self.assertEqual(rep_rt["sweep"][0]["lm_skip_simulation"][0]["skip_count_all"], 0)
 
+    def test_stage3_kl_drift_helpers(self) -> None:
+        import math
+        import train_stage3_fused
+
+        # Identical distribution -> KL == 0
+        scores = [1.5, 0.2, -0.7]
+        m = max(scores)
+        exps = [math.exp(s - m) for s in scores]
+        z = sum(exps)
+        probs = [e / z for e in exps]
+        kl_same = train_stage3_fused.compute_dev_kl_drift([probs], [scores])
+        self.assertAlmostEqual(kl_same, 0.0, places=10)
+
+        # Shifted distribution -> KL > 0
+        kl_shifted = train_stage3_fused.compute_dev_kl_drift([probs], [[-1.0, 2.0, 0.5]])
+        self.assertGreater(kl_shifted, 0.1)
+
+        # Skips len < 2 and mismatched lengths; returns NaN when no valid pools
+        import math
+
+        self.assertTrue(
+            math.isnan(
+                train_stage3_fused.compute_dev_kl_drift(
+                    [[1.0], [0.5, 0.5]], [[1.0], [0.1, 0.2, 0.3]]
+                )
+            )
+        )
+        kl_mixed = train_stage3_fused.compute_dev_kl_drift(
+            [[1.0], [0.5, 0.5], probs],
+            [[1.0], [0.1, 0.2, 0.3], [-1.0, 2.0, 0.5]],
+        )
+        self.assertAlmostEqual(kl_mixed, kl_shifted, places=10)
+
+        # Patience window, non-finite drift, disabled at <= 0, and unconditional firing
+        self.assertFalse(train_stage3_fused.should_stop_on_kl_drift([0.3, 0.3], 0.0, 1))
+        self.assertFalse(train_stage3_fused.should_stop_on_kl_drift([0.3, 0.3], -0.1, 1))
+        self.assertFalse(train_stage3_fused.should_stop_on_kl_drift([0.3], 0.25, 2))
+        self.assertFalse(train_stage3_fused.should_stop_on_kl_drift([0.3, 0.25], 0.25, 2))
+        self.assertFalse(train_stage3_fused.should_stop_on_kl_drift([0.3, 0.1, 0.4], 0.25, 2))
+        self.assertTrue(train_stage3_fused.should_stop_on_kl_drift([0.1, 0.3, 0.4], 0.25, 2))
+        self.assertTrue(train_stage3_fused.should_stop_on_kl_drift([0.3, float("nan")], 0.25, 2))
+        self.assertTrue(train_stage3_fused.should_stop_on_kl_drift([0.26], 0.25, 1))
+
+    def test_export_gguf_runtime_compat(self) -> None:
+        vanilla = {
+            "model.embed_tokens.weight": None,
+            "model.layers.0.self_attn.q_proj.weight": None,
+            "model.layers.0.self_attn.k_proj.weight": None,
+            "model.layers.0.input_layernorm.weight": None,
+            "model.norm.weight": None,
+        }
+        export_gguf.verify_runtime_compatible_weights(vanilla)
+
+        with self.assertRaises(ValueError) as ctx_q:
+            export_gguf.verify_runtime_compatible_weights(
+                {**vanilla, "model.layers.0.self_attn.q_norm.weight": None}
+            )
+        self.assertIn("q_norm.weight", str(ctx_q.exception))
+
+        with self.assertRaises(ValueError) as ctx_k:
+            export_gguf.verify_runtime_compatible_weights(
+                {**vanilla, "model.layers.3.self_attn.k_norm.weight": None}
+            )
+        self.assertIn("k_norm.weight", str(ctx_k.exception))
+
+    def test_export_gguf_bf16_to_f32_if_numpy_available(self) -> None:
+        try:
+            import numpy as np
+        except ImportError:
+            self.skipTest("numpy not installed in this Python env")
+
+        vals = np.array([1.0, -2.5, 0.0], dtype=np.float32)
+        u16 = (vals.view(np.uint32) >> 16).astype(np.uint16)
+        out = export_gguf._bf16_uint16_to_f32(u16)
+        self.assertEqual(out.dtype, np.float32)
+        self.assertEqual(out.tolist(), [1.0, -2.5, 0.0])
+
+    def test_cli_flags_track_c(self) -> None:
+        import train_stage3_fused
+
+        # export_gguf alias flags
+        eg_parser = export_gguf.build_arg_parser()
+        a1 = eg_parser.parse_args(["--model-dir", "m", "--out", "o.gguf", "--release-strict"])
+        a2 = eg_parser.parse_args(["--model-dir", "m", "--out", "o.gguf", "--strict-release"])
+        self.assertTrue(a1.release_strict)
+        self.assertTrue(a2.release_strict)
+
+        # train_converter flags
+        tc_parser = train_converter.build_arg_parser()
+        tc_args = tc_parser.parse_args([
+            "--out-dir", "out",
+            "--schedule", "wsd",
+            "--optimizer", "muon",
+            "--muon-wd", "0.08",
+            "--lm-eval-max-batches", "12",
+        ])
+        self.assertEqual(tc_args.schedule, "wsd")
+        self.assertEqual(tc_args.optimizer, "muon")
+        self.assertAlmostEqual(tc_args.muon_wd, 0.08)
+        self.assertEqual(tc_args.lm_eval_max_batches, 12)
+        tc_defaults = tc_parser.parse_args(["--out-dir", "out"])
+        self.assertEqual(tc_defaults.schedule, "cosine")
+        self.assertEqual(tc_defaults.optimizer, "adamw")
+        self.assertEqual(tc_defaults.lm_eval_max_batches, 0)
+
+        # train_stage3_fused flags
+        s3_parser = train_stage3_fused.build_arg_parser()
+        s3_args = s3_parser.parse_args([
+            "--pool-jsonl", "p.jsonl",
+            "--init-from", "i",
+            "--out-dir", "o",
+            "--max-kl-drift", "0.3",
+            "--kl-drift-patience", "3",
+            "--schedule", "wsd",
+            "--anneal-kl-floor", "0.02",
+        ])
+        self.assertAlmostEqual(s3_args.max_kl_drift, 0.3)
+        self.assertEqual(s3_args.kl_drift_patience, 3)
+        self.assertEqual(s3_args.schedule, "wsd")
+        self.assertAlmostEqual(s3_args.anneal_kl_floor, 0.02)
+        s3_defaults = s3_parser.parse_args([
+            "--pool-jsonl", "p.jsonl",
+            "--init-from", "i",
+            "--out-dir", "o",
+        ])
+        self.assertAlmostEqual(s3_defaults.max_kl_drift, 0.25)
+        self.assertEqual(s3_defaults.kl_drift_patience, 2)
+
 
 if __name__ == "__main__":
     unittest.main()

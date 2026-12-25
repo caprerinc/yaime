@@ -15,9 +15,38 @@ import json
 import math
 import random
 import shutil
+import signal
 import tempfile
 import time
 from pathlib import Path
+
+try:
+    from schedules import (
+        classify_param_group,
+        compute_lr,
+        cosine_lr,
+        muon_rms_scale,
+    )
+except ImportError:
+    if __package__:
+        from .schedules import (
+            classify_param_group,
+            compute_lr,
+            cosine_lr,
+            muon_rms_scale,
+        )
+    else:
+        import sys as _sys
+
+        _script_dir = str(Path(__file__).resolve().parent)
+        if _script_dir not in _sys.path:
+            _sys.path.insert(0, _script_dir)
+        from schedules import (
+            classify_param_group,
+            compute_lr,
+            cosine_lr,
+            muon_rms_scale,
+        )
 
 MODEL_PRESETS = {
     "tiny": {
@@ -554,7 +583,16 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument("--log-every", type=int, default=50)
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--resume", action="store_true", help="Resume from <out-dir>/checkpoint.pt if present")
-    p.add_argument("--reset-schedule", action="store_true", help="Reset cosine LR schedule to [start_step, steps) when resuming")
+    p.add_argument("--reset-schedule", action="store_true", help="Reset LR schedule to [start_step, steps) when resuming")
+    p.add_argument("--schedule", choices=("cosine", "wsd"), default="cosine", help="LR decay schedule")
+    p.add_argument("--decay-frac", type=float, default=0.2, help="Final decay phase fraction for WSD schedule")
+    p.add_argument("--min-lr-ratio", type=float, default=-1.0, help="Final LR / base LR ratio (< 0 uses schedule default: 0.1 cosine, 0.0 wsd)")
+    p.add_argument("--optimizer", choices=("adamw", "muon"), default="adamw", help="Optimizer family")
+    p.add_argument("--muon-lr", type=float, default=0.0, help="Muon peak LR for 2D hidden weights (<= 0 follows --lr)")
+    p.add_argument("--muon-wd", type=float, default=0.1, help="Decoupled weight decay for Muon 2D hidden weights")
+    p.add_argument("--muon-momentum", type=float, default=0.95, help="Nesterov momentum beta for Muon")
+    p.add_argument("--muon-ns-steps", type=int, default=5, help="Newton-Schulz orthogonalization steps for Muon")
+    p.add_argument("--muon-consistent-rms", type=float, default=0.2, help="Target RMS update scale for Muon")
     p.add_argument("--resume-cursor", type=int, default=-1, help="Cursor override when resuming a legacy checkpoint missing 'cursor'")
     p.add_argument("--snapshot-steps", type=str, default="", help="Comma-separated positive steps to snapshot as step_<N>_hf")
     p.add_argument("--init-from", type=str, default="", help="Optional Stage-1 HF bundle dir to initialize weights from")
@@ -574,6 +612,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument("--add-dummy-prefix", action=argparse.BooleanOptionalAction, default=True, help="SentencePiece add_dummy_prefix (set False for v6)")
     p.add_argument("--ctx-lm-weight", type=float, default=0.0, help="Auxiliary LM loss weight on <Y_CTX> tokens (0 = off)")
     p.add_argument("--eval-max-batches", type=int, default=0, help="Max validation batches per eval (0 = full val set)")
+    p.add_argument("--lm-eval-max-batches", type=int, default=0, help="Max LM validation batches per eval (0 = full lm_val_samples)")
     p.add_argument("--length-bucket", action="store_true", help="Bucket samples by length within mega-batches for higher throughput")
     p.add_argument("--compile", action="store_true", help="Wrap training forward/backward with torch.compile(dynamic=True) on CUDA")
     p.add_argument("--tie-embeddings", action=argparse.BooleanOptionalAction, default=True)
@@ -592,15 +631,6 @@ def _make_index_permutation(n: int, seed: int):
     perm = list(range(n))
     random.Random(seed).shuffle(perm)
     return perm
-
-
-def cosine_lr(step: int, total_steps: int, warmup_steps: int, base_lr: float, min_ratio: float = 0.1) -> float:
-    if step < warmup_steps and warmup_steps > 0:
-        return base_lr * float(step + 1) / float(warmup_steps)
-    progress = float(step - warmup_steps) / float(max(1, total_steps - warmup_steps))
-    progress = min(max(progress, 0.0), 1.0)
-    cosine = 0.5 * (1.0 + math.cos(math.pi * progress))
-    return base_lr * (min_ratio + (1.0 - min_ratio) * cosine)
 
 
 def _collate_batch(batch_items, pad_id: int, device, fixed_len: int | None = None):
@@ -629,6 +659,226 @@ def _collate_batch(batch_items, pad_id: int, device, fixed_len: int | None = Non
         mask.to(device, non_blocking=True),
         n_tgt,
     )
+
+
+def _newton_schulz_5(
+    g,
+    steps: int = 5,
+    eps: float = 1e-7,
+    a: float = 3.4445,
+    b: float = -4.7750,
+    c: float = 2.0315,
+):
+    """Clean-room quintic Newton-Schulz orthogonalization in BF16 (FP32 fallback if CUDA lacks BF16)."""
+    import torch
+
+    if g.ndim != 2:
+        raise ValueError(f"Expected 2D matrix for Newton-Schulz, got shape {tuple(g.shape)}")
+    ns_dtype = (
+        torch.bfloat16
+        if (g.device.type != "cuda" or torch.cuda.is_bf16_supported())
+        else torch.float32
+    )
+    x = g.float()
+    transposed = x.size(0) > x.size(1)
+    if transposed:
+        x = x.mT.contiguous()
+    x = (x / (x.norm() + eps)).to(dtype=ns_dtype)
+    for _ in range(steps):
+        a_mat = x @ x.mT
+        b_mat = b * a_mat + c * (a_mat @ a_mat)
+        x = a * x + b_mat @ x
+    if transposed:
+        x = x.mT
+    return x
+
+
+class HybridMuonAdamW:
+    """Clean-room hybrid optimizer: Muon on 2D hidden weights, AdamW on embeddings/norms/other."""
+
+    _step_supports_amp_scaling = False
+
+    def __init__(
+        self,
+        model,
+        adam_lr: float,
+        weight_decay: float,
+        muon_lr: float | None = None,
+        muon_wd: float = 0.1,
+        muon_momentum: float = 0.95,
+        muon_ns_steps: int = 5,
+        muon_consistent_rms: float = 0.2,
+        betas: tuple[float, float] = (0.9, 0.95),
+        fused: bool = False,
+    ) -> None:
+        import torch
+
+        eff_muon_lr = float(adam_lr if muon_lr is None else muon_lr)
+        muon_params = []
+        muon_names: list[str] = []
+        adamw_decay = []
+        adamw_no_decay = []
+        for name, param in model.named_parameters():
+            if not param.requires_grad:
+                continue
+            bucket = classify_param_group(name, tuple(param.shape))
+            if bucket == "muon":
+                muon_params.append(param)
+                muon_names.append(name)
+            elif bucket == "adamw_no_decay":
+                adamw_no_decay.append(param)
+            elif bucket == "adamw_decay":
+                adamw_decay.append(param)
+            else:
+                raise ValueError(f"Unknown param group '{bucket}' for parameter '{name}'")
+
+        self._muon_params = muon_params
+        self._muon_names = muon_names
+        self._muon_state: dict[int, object] = {}
+        self._muon_group: dict = {
+            "params": self._muon_params,
+            "lr": eff_muon_lr,
+            "weight_decay": float(muon_wd),
+            "momentum": float(muon_momentum),
+            "ns_steps": int(muon_ns_steps),
+            "consistent_rms": float(muon_consistent_rms),
+        }
+
+        adamw_groups: list[dict] = []
+        if adamw_decay:
+            adamw_groups.append({"params": adamw_decay, "weight_decay": float(weight_decay)})
+        if adamw_no_decay:
+            adamw_groups.append({"params": adamw_no_decay, "weight_decay": 0.0})
+
+        self.adamw = None
+        if adamw_groups:
+            if fused:
+                try:
+                    self.adamw = torch.optim.AdamW(
+                        adamw_groups, lr=float(adam_lr), betas=betas, fused=True
+                    )
+                except TypeError:
+                    self.adamw = torch.optim.AdamW(
+                        adamw_groups, lr=float(adam_lr), betas=betas
+                    )
+            else:
+                self.adamw = torch.optim.AdamW(
+                    adamw_groups, lr=float(adam_lr), betas=betas
+                )
+
+    @property
+    def param_groups(self) -> list[dict]:
+        groups: list[dict] = []
+        if self._muon_params:
+            groups.append(self._muon_group)
+        if self.adamw is not None:
+            groups.extend(self.adamw.param_groups)
+        return groups
+
+    def set_lr(self, adam_lr: float, muon_lr: float | None = None) -> None:
+        self._muon_group["lr"] = float(adam_lr if muon_lr is None else muon_lr)
+        if self.adamw is not None:
+            for g in self.adamw.param_groups:
+                g["lr"] = float(adam_lr)
+
+    def zero_grad(self, set_to_none: bool = True) -> None:
+        for p in self._muon_params:
+            if set_to_none:
+                p.grad = None
+            elif p.grad is not None:
+                p.grad.detach_()
+                p.grad.zero_()
+        if self.adamw is not None:
+            self.adamw.zero_grad(set_to_none=set_to_none)
+
+    def step(self, closure=None):
+        import torch
+
+        loss = None
+        if closure is not None:
+            loss = closure()
+
+        lr = float(self._muon_group["lr"])
+        wd = float(self._muon_group["weight_decay"])
+        momentum = float(self._muon_group["momentum"])
+        ns_steps = int(self._muon_group["ns_steps"])
+        consistent_rms = float(self._muon_group["consistent_rms"])
+
+        with torch.no_grad():
+            for idx, p in enumerate(self._muon_params):
+                g = p.grad
+                if g is None:
+                    continue
+                buf = self._muon_state.get(idx)
+                if buf is None:
+                    buf = torch.zeros_like(g, dtype=torch.float32)
+                    self._muon_state[idx] = buf
+                g_f32 = g.float()
+                buf.mul_(momentum).add_(g_f32)
+                update_in = g_f32.add(buf, alpha=momentum)
+                ortho = _newton_schulz_5(update_in, steps=ns_steps)
+                rows, cols = int(p.shape[0]), int(p.shape[1])
+                scale = muon_rms_scale(rows, cols, consistent_rms)
+                if wd > 0.0:
+                    p.mul_(1.0 - lr * wd)
+                p.add_(ortho.to(dtype=p.dtype), alpha=-lr * scale)
+
+        if self.adamw is not None:
+            self.adamw.step()
+        return loss
+
+    def state_dict(self) -> dict:
+        return {
+            "optimizer_type": "muon",
+            "muon_state": {k: v.detach().clone().cpu() for k, v in self._muon_state.items()},
+            "muon_names": list(self._muon_names),
+            "muon_group": {k: v for k, v in self._muon_group.items() if k != "params"},
+            "adamw": self.adamw.state_dict() if self.adamw is not None else None,
+        }
+
+    def load_state_dict(self, sd: dict) -> None:
+        import torch
+
+        if sd.get("optimizer_type") != "muon":
+            raise ValueError(
+                f"Cannot load optimizer state of type '{sd.get('optimizer_type')}' into HybridMuonAdamW"
+            )
+        saved_names = sd.get("muon_names")
+        if saved_names is not None and list(saved_names) != self._muon_names:
+            raise ValueError("Muon parameter name list mismatch when loading checkpoint")
+        self._muon_state = {}
+        for k, v in (sd.get("muon_state") or {}).items():
+            idx = int(k)
+            if 0 <= idx < len(self._muon_params):
+                self._muon_state[idx] = v.to(
+                    device=self._muon_params[idx].device, dtype=torch.float32
+                )
+        saved_mg = sd.get("muon_group") or {}
+        for k in ("lr", "weight_decay", "momentum", "ns_steps", "consistent_rms"):
+            if k in saved_mg:
+                self._muon_group[k] = saved_mg[k]
+        if self.adamw is not None and sd.get("adamw") is not None:
+            self.adamw.load_state_dict(sd["adamw"])
+
+
+def _compute_param_group_norms(model) -> dict[str, float]:
+    """Compute L2 weight norms grouped into embeddings, 2D hidden matrices, and 1D norms/biases."""
+    import torch
+
+    sq = {"w_embed": 0.0, "w_hidden2d": 0.0, "w_norm1d": 0.0}
+    with torch.no_grad():
+        for name, param in model.named_parameters():
+            bucket = classify_param_group(name, tuple(param.shape))
+            val = float(param.detach().float().pow(2).sum().item())
+            if bucket == "muon":
+                sq["w_hidden2d"] += val
+            elif param.ndim < 2 or "norm" in name.lower():
+                sq["w_norm1d"] += val
+            elif "embed" in name.lower() or "lm_head" in name.lower():
+                sq["w_embed"] += val
+            else:
+                sq["w_hidden2d"] += val
+    return {k: math.sqrt(v) for k, v in sq.items()}
 
 
 def _build_adamw_param_groups(model, weight_decay: float) -> list[dict]:
@@ -881,6 +1131,7 @@ def save_hf_bundle(
     preset_name: str,
     reading_mode: str = "shared_spm",
     add_dummy_prefix: bool = True,
+    extra_meta: dict | None = None,
 ) -> None:
     target_dir.mkdir(parents=True, exist_ok=True)
     model.save_pretrained(str(target_dir), safe_serialization=True)
@@ -896,6 +1147,8 @@ def save_hf_bundle(
         "lang": "ja",
         "reading_charset": "hiragana",
     }
+    if extra_meta:
+        meta.update(extra_meta)
     (target_dir / "yaime_meta.json").write_text(
         json.dumps(meta, ensure_ascii=False, indent=2),
         encoding="utf-8",
@@ -1108,15 +1361,37 @@ def main() -> None:
     n_params = sum(p.numel() for p in model.parameters())
     print(f"[model] preset={args.preset}, params={n_params:,}, device={device}, amp={amp_dtype}")
 
-    param_groups = _build_adamw_param_groups(model, args.weight_decay)
-    if device.type == "cuda":
-        try:
-            optimizer = torch.optim.AdamW(param_groups, lr=args.lr, betas=(0.9, 0.95), fused=True)
-            print("[optimizer] AdamW fused=True")
-        except TypeError:
-            optimizer = torch.optim.AdamW(param_groups, lr=args.lr, betas=(0.9, 0.95))
+    base_muon_lr = args.muon_lr if args.muon_lr > 0.0 else args.lr
+    eff_min_ratio = None if args.min_lr_ratio < 0.0 else float(args.min_lr_ratio)
+    if args.optimizer == "muon":
+        optimizer = HybridMuonAdamW(
+            model,
+            adam_lr=args.lr,
+            weight_decay=args.weight_decay,
+            muon_lr=base_muon_lr,
+            muon_wd=args.muon_wd,
+            muon_momentum=args.muon_momentum,
+            muon_ns_steps=args.muon_ns_steps,
+            muon_consistent_rms=args.muon_consistent_rms,
+            betas=(0.9, 0.95),
+            fused=(device.type == "cuda"),
+        )
+        print(
+            f"[optimizer] HybridMuonAdamW muon_lr={base_muon_lr:.2e} muon_wd={args.muon_wd} "
+            f"momentum={args.muon_momentum} ns_steps={args.muon_ns_steps} "
+            f"consistent_rms={args.muon_consistent_rms} adam_lr={args.lr:.2e} "
+            f"adam_wd={args.weight_decay} muon_params={len(optimizer._muon_params)}"
+        )
     else:
-        optimizer = torch.optim.AdamW(param_groups, lr=args.lr, betas=(0.9, 0.95))
+        param_groups = _build_adamw_param_groups(model, args.weight_decay)
+        if device.type == "cuda":
+            try:
+                optimizer = torch.optim.AdamW(param_groups, lr=args.lr, betas=(0.9, 0.95), fused=True)
+                print("[optimizer] AdamW fused=True")
+            except TypeError:
+                optimizer = torch.optim.AdamW(param_groups, lr=args.lr, betas=(0.9, 0.95))
+        else:
+            optimizer = torch.optim.AdamW(param_groups, lr=args.lr, betas=(0.9, 0.95))
     scaler = torch.amp.GradScaler("cuda", enabled=use_scaler)
 
     start_step = 0
@@ -1132,6 +1407,11 @@ def main() -> None:
     lm_replay_toggle = 0
     if args.resume and has_any_ckpt:
         ckpt, _loaded_from = _load_resume_checkpoint(ckpt_path, prev_ckpt_path, device)
+        ckpt_opt_type = str(ckpt.get("optimizer_type") or "adamw")
+        if ckpt_opt_type != args.optimizer:
+            raise RuntimeError(
+                f"Checkpoint optimizer_type='{ckpt_opt_type}' does not match --optimizer='{args.optimizer}'"
+            )
         model.load_state_dict(ckpt["model"])
         optimizer.load_state_dict(ckpt["optimizer"])
         start_step = int(ckpt["step"])
@@ -1354,162 +1634,227 @@ def main() -> None:
     running_lm_steps = 0
     running_lm_view_loss_t = torch.zeros((), device=device, dtype=torch.float32)
     running_lm_view_steps = 0
-    for step in range(start_step, args.steps):
-        if args.resume and args.reset_schedule and start_step > 0:
-            lr = cosine_lr(step - start_step, args.steps - start_step, args.warmup_steps, args.lr)
-        else:
-            lr = cosine_lr(step, args.steps, args.warmup_steps, args.lr)
-        for group in optimizer.param_groups:
-            group["lr"] = lr
-
-        optimizer.zero_grad(set_to_none=True)
-        is_lm_replay_step = (
-            has_any_replay
-            and args.lm_replay_every > 0
-            and ((step + 1) % args.lm_replay_every == 0)
+    def _save_atomic_and_latest(global_step: int) -> None:
+        _save_checkpoint_atomic(
+            {
+                "step": global_step,
+                "optimizer_type": args.optimizer,
+                "model": model.state_dict(),
+                "optimizer": optimizer.state_dict(),
+                "best_val_loss": best_val_loss if best_step > 0 else None,
+                "best_step": best_step,
+                "order_seed": order_seed,
+                "cursor": cursor,
+                "lm_cursor": lm_cursor,
+                "lm_order_seed": lm_order_seed,
+                "lm_view_cursor": lm_view_cursor,
+                "lm_view_order_seed": lm_view_order_seed,
+                "lm_replay_toggle": lm_replay_toggle,
+                "rng_state": rng.getstate(),
+            },
+            ckpt_path,
         )
-        step_kind = "k2k"
-        if is_lm_replay_step:
-            if lm_replay_samples is not None and lm_view_replay_samples is not None:
-                step_kind = "lm" if (lm_replay_toggle % 2 == 0) else "lm_view"
-                lm_replay_toggle += 1
-            elif lm_replay_samples is not None:
-                step_kind = "lm"
+        save_hf_bundle(
+            model, sp_model_path, out_dir / "latest_hf", args.preset, args.reading_mode, args.add_dummy_prefix
+        )
+
+    stop_requested = False
+    prev_sigterm = signal.getsignal(signal.SIGTERM)
+    prev_sigint = signal.getsignal(signal.SIGINT)
+
+    def _handle_stop_signal(signum, _frame) -> None:
+        nonlocal stop_requested
+        stop_requested = True
+        print(
+            f"[signal] received signal {signum}; will save checkpoint and stop after current step",
+            flush=True,
+        )
+
+    signal.signal(signal.SIGTERM, _handle_stop_signal)
+    signal.signal(signal.SIGINT, _handle_stop_signal)
+
+    try:
+        for step in range(start_step, args.steps):
+            if args.resume and args.reset_schedule and start_step > 0:
+                sched_step = step - start_step
+                sched_total = args.steps - start_step
             else:
-                step_kind = "lm_view"
-
-        step_loss_t = torch.zeros((), device=device, dtype=torch.float32)
-        for _ in range(args.grad_accum):
-            if step_kind == "lm":
-                inp, lbl, mask = next_lm_batch()
-                with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_dtype is not None):
-                    loss = compute_lm_ce_loss(inp, lbl, mask) / float(args.grad_accum)
-            elif step_kind == "lm_view":
-                inp, lbl, mask = next_lm_view_batch()
-                with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_dtype is not None):
-                    loss = compute_lm_ce_loss(inp, lbl, mask) / float(args.grad_accum)
-            else:
-                inp, lbl, mask, sw = next_batch()
-                with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_dtype is not None):
-                    loss = compute_weighted_loss(inp, lbl, mask, sw) / float(args.grad_accum)
-            if use_scaler:
-                scaler.scale(loss).backward()
-            else:
-                loss.backward()
-            step_loss_t = step_loss_t + loss.detach().float()
-
-        if step_kind == "lm":
-            running_lm_loss_t = running_lm_loss_t + step_loss_t
-            running_lm_steps += 1
-        elif step_kind == "lm_view":
-            running_lm_view_loss_t = running_lm_view_loss_t + step_loss_t
-            running_lm_view_steps += 1
-        else:
-            running_k2k_loss_t = running_k2k_loss_t + step_loss_t
-            running_k2k_steps += 1
-
-        if use_scaler:
-            scaler.unscale_(optimizer)
-        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-        if use_scaler:
-            scaler.step(optimizer)
-            scaler.update()
-        else:
-            optimizer.step()
-
-        global_step = step + 1
-
-        if global_step % args.log_every == 0 or global_step == args.steps:
-            elapsed = time.time() - t0
-            if has_any_replay:
-                k2k_s = f"{float(running_k2k_loss_t.item()) / running_k2k_steps:.4f}" if running_k2k_steps else "n/a"
-                lm_s = f"{float(running_lm_loss_t.item()) / running_lm_steps:.4f}" if running_lm_steps else "n/a"
-                lv_s = f"{float(running_lm_view_loss_t.item()) / running_lm_view_steps:.4f}" if running_lm_view_steps else "n/a"
-                print(
-                    f"step {global_step}/{args.steps} | k2k_loss={k2k_s} | lm_loss={lm_s} | "
-                    f"lm_view_loss={lv_s} | lr={lr:.2e} | elapsed={elapsed:.1f}s"
+                sched_step = step
+                sched_total = args.steps
+            lr = compute_lr(
+                sched_step,
+                sched_total,
+                args.warmup_steps,
+                args.lr,
+                schedule=args.schedule,
+                decay_frac=args.decay_frac,
+                min_ratio=eff_min_ratio,
+            )
+            muon_lr_step = lr
+            if args.optimizer == "muon":
+                muon_lr_step = compute_lr(
+                    sched_step,
+                    sched_total,
+                    args.warmup_steps,
+                    base_muon_lr,
+                    schedule=args.schedule,
+                    decay_frac=args.decay_frac,
+                    min_ratio=eff_min_ratio,
                 )
+                optimizer.set_lr(lr, muon_lr_step)
             else:
-                avg_loss = float(running_k2k_loss_t.item()) / max(1, running_k2k_steps)
-                print(f"step {global_step}/{args.steps} | loss={avg_loss:.4f} | lr={lr:.2e} | elapsed={elapsed:.1f}s")
-            running_k2k_loss_t.zero_()
-            running_k2k_steps = 0
-            running_lm_loss_t.zero_()
-            running_lm_steps = 0
-            running_lm_view_loss_t.zero_()
-            running_lm_view_steps = 0
+                for group in optimizer.param_groups:
+                    group["lr"] = lr
 
-        if (val_samples or lm_val_samples) and (global_step % args.eval_every == 0 or global_step == args.steps):
-            if val_samples:
-                has_slices = bool((getattr(val_samples, "meta", None) or {}).get("shard_slices"))
-                if has_slices:
-                    val_loss, src_losses = evaluate_by_source(
-                        model, val_samples, pad_id, device, amp_dtype, args.batch_size
-                    )
-                    src_fmt = " | ".join(
-                        f"{k}={v:.4f}" if math.isfinite(v) else f"{k}=n/a"
-                        for k, v in src_losses.items()
-                    )
-                    print(f"[eval-src] step={global_step} | {src_fmt}")
-                    print(f"[eval] step={global_step} | val_loss={val_loss:.4f} | ppl={math.exp(min(val_loss, 20.0)):.2f} (weighted)")
+            optimizer.zero_grad(set_to_none=True)
+            is_lm_replay_step = (
+                has_any_replay
+                and args.lm_replay_every > 0
+                and ((step + 1) % args.lm_replay_every == 0)
+            )
+            step_kind = "k2k"
+            if is_lm_replay_step:
+                if lm_replay_samples is not None and lm_view_replay_samples is not None:
+                    step_kind = "lm" if (lm_replay_toggle % 2 == 0) else "lm_view"
+                    lm_replay_toggle += 1
+                elif lm_replay_samples is not None:
+                    step_kind = "lm"
                 else:
-                    val_loss = evaluate(
-                        model, val_samples, pad_id, device, amp_dtype, args.batch_size, args.eval_max_batches
-                    )
-                    print(f"[eval] step={global_step} | val_loss={val_loss:.4f} | ppl={math.exp(min(val_loss, 20.0)):.2f}")
-                if math.isfinite(val_loss) and val_loss < best_val_loss:
-                    best_val_loss = val_loss
-                    best_step = global_step
-                    save_hf_bundle(
-                        model, sp_model_path, out_dir / "best_hf", args.preset, args.reading_mode, args.add_dummy_prefix
-                    )
-            if lm_val_samples:
-                lm_eval_max_batches = 0 if len(lm_val_samples) <= 16384 else args.eval_max_batches
-                lm_b = evaluate_lm_position_buckets(
-                    model,
-                    lm_val_samples,
-                    pad_id,
-                    device,
-                    amp_dtype,
-                    max(1, args.lm_replay_batch_size),
-                    lm_eval_max_batches,
-                )
-                b_fmt = " | ".join(
-                    f"{k}={v:.4f}(ppl={math.exp(min(v, 20.0)):.2f})" if math.isfinite(v) else f"{k}=n/a"
-                    for k, v in lm_b.items()
-                )
-                print(f"[eval-lm] step={global_step} | {b_fmt}")
+                    step_kind = "lm_view"
 
-        if global_step % args.save_every == 0 or global_step == args.steps:
-            _save_checkpoint_atomic(
-                {
-                    "step": global_step,
-                    "model": model.state_dict(),
-                    "optimizer": optimizer.state_dict(),
-                    "best_val_loss": best_val_loss if best_step > 0 else None,
-                    "best_step": best_step,
-                    "order_seed": order_seed,
-                    "cursor": cursor,
-                    "lm_cursor": lm_cursor,
-                    "lm_order_seed": lm_order_seed,
-                    "lm_view_cursor": lm_view_cursor,
-                    "lm_view_order_seed": lm_view_order_seed,
-                    "lm_replay_toggle": lm_replay_toggle,
-                    "rng_state": rng.getstate(),
-                },
-                ckpt_path,
-            )
-            save_hf_bundle(
-                model, sp_model_path, out_dir / "latest_hf", args.preset, args.reading_mode, args.add_dummy_prefix
-            )
-            print(f"[ckpt] saved step={global_step} -> {ckpt_path}")
+            step_loss_t = torch.zeros((), device=device, dtype=torch.float32)
+            for _ in range(args.grad_accum):
+                if step_kind == "lm":
+                    inp, lbl, mask = next_lm_batch()
+                    with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_dtype is not None):
+                        loss = compute_lm_ce_loss(inp, lbl, mask) / float(args.grad_accum)
+                elif step_kind == "lm_view":
+                    inp, lbl, mask = next_lm_view_batch()
+                    with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_dtype is not None):
+                        loss = compute_lm_ce_loss(inp, lbl, mask) / float(args.grad_accum)
+                else:
+                    inp, lbl, mask, sw = next_batch()
+                    with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_dtype is not None):
+                        loss = compute_weighted_loss(inp, lbl, mask, sw) / float(args.grad_accum)
+                if use_scaler:
+                    scaler.scale(loss).backward()
+                else:
+                    loss.backward()
+                step_loss_t = step_loss_t + loss.detach().float()
 
-        if global_step in snapshot_steps:
-            snap_dir = out_dir / f"step_{global_step}_hf"
-            save_hf_bundle(
-                model, sp_model_path, snap_dir, args.preset, args.reading_mode, args.add_dummy_prefix
-            )
-            print(f"[snapshot] saved step={global_step} -> {snap_dir}")
+            if step_kind == "lm":
+                running_lm_loss_t = running_lm_loss_t + step_loss_t
+                running_lm_steps += 1
+            elif step_kind == "lm_view":
+                running_lm_view_loss_t = running_lm_view_loss_t + step_loss_t
+                running_lm_view_steps += 1
+            else:
+                running_k2k_loss_t = running_k2k_loss_t + step_loss_t
+                running_k2k_steps += 1
+
+            if use_scaler:
+                scaler.unscale_(optimizer)
+            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+            if use_scaler:
+                scaler.step(optimizer)
+                scaler.update()
+            else:
+                optimizer.step()
+
+            global_step = step + 1
+
+            if global_step % args.log_every == 0 or global_step == args.steps:
+                elapsed = time.time() - t0
+                w_norms = _compute_param_group_norms(model)
+                w_fmt = (
+                    f"w_embed={w_norms['w_embed']:.2f} "
+                    f"w_hidden2d={w_norms['w_hidden2d']:.2f} "
+                    f"w_norm1d={w_norms['w_norm1d']:.2f}"
+                )
+                lr_fmt = (
+                    f"lr={lr:.2e} | muon_lr={muon_lr_step:.2e}"
+                    if args.optimizer == "muon"
+                    else f"lr={lr:.2e}"
+                )
+                if has_any_replay:
+                    k2k_s = f"{float(running_k2k_loss_t.item()) / running_k2k_steps:.4f}" if running_k2k_steps else "n/a"
+                    lm_s = f"{float(running_lm_loss_t.item()) / running_lm_steps:.4f}" if running_lm_steps else "n/a"
+                    lv_s = f"{float(running_lm_view_loss_t.item()) / running_lm_view_steps:.4f}" if running_lm_view_steps else "n/a"
+                    print(
+                        f"step {global_step}/{args.steps} | k2k_loss={k2k_s} | lm_loss={lm_s} | "
+                        f"lm_view_loss={lv_s} | {lr_fmt} | {w_fmt} | elapsed={elapsed:.1f}s"
+                    )
+                else:
+                    avg_loss = float(running_k2k_loss_t.item()) / max(1, running_k2k_steps)
+                    print(
+                        f"step {global_step}/{args.steps} | loss={avg_loss:.4f} | "
+                        f"{lr_fmt} | {w_fmt} | elapsed={elapsed:.1f}s"
+                    )
+                running_k2k_loss_t.zero_()
+                running_k2k_steps = 0
+                running_lm_loss_t.zero_()
+                running_lm_steps = 0
+                running_lm_view_loss_t.zero_()
+                running_lm_view_steps = 0
+
+            if stop_requested:
+                _save_atomic_and_latest(global_step)
+                print(f"[signal] graceful checkpoint saved at step={global_step}", flush=True)
+                return
+
+            if (val_samples or lm_val_samples) and (global_step % args.eval_every == 0 or global_step == args.steps):
+                if val_samples:
+                    has_slices = bool((getattr(val_samples, "meta", None) or {}).get("shard_slices"))
+                    if has_slices:
+                        val_loss, src_losses = evaluate_by_source(
+                            model, val_samples, pad_id, device, amp_dtype, args.batch_size
+                        )
+                        src_fmt = " | ".join(
+                            f"{k}={v:.4f}" if math.isfinite(v) else f"{k}=n/a"
+                            for k, v in src_losses.items()
+                        )
+                        print(f"[eval-src] step={global_step} | {src_fmt}")
+                        print(f"[eval] step={global_step} | val_loss={val_loss:.4f} | ppl={math.exp(min(val_loss, 20.0)):.2f} (weighted)")
+                    else:
+                        val_loss = evaluate(
+                            model, val_samples, pad_id, device, amp_dtype, args.batch_size, args.eval_max_batches
+                        )
+                        print(f"[eval] step={global_step} | val_loss={val_loss:.4f} | ppl={math.exp(min(val_loss, 20.0)):.2f}")
+                    if math.isfinite(val_loss) and val_loss < best_val_loss:
+                        best_val_loss = val_loss
+                        best_step = global_step
+                        save_hf_bundle(
+                            model, sp_model_path, out_dir / "best_hf", args.preset, args.reading_mode, args.add_dummy_prefix
+                        )
+                if lm_val_samples:
+                    lm_b = evaluate_lm_position_buckets(
+                        model,
+                        lm_val_samples,
+                        pad_id,
+                        device,
+                        amp_dtype,
+                        max(1, args.lm_replay_batch_size),
+                        args.lm_eval_max_batches,
+                    )
+                    b_fmt = " | ".join(
+                        f"{k}={v:.4f}(ppl={math.exp(min(v, 20.0)):.2f})" if math.isfinite(v) else f"{k}=n/a"
+                        for k, v in lm_b.items()
+                    )
+                    print(f"[eval-lm] step={global_step} | {b_fmt}")
+
+            if global_step % args.save_every == 0 or global_step == args.steps:
+                _save_atomic_and_latest(global_step)
+                print(f"[ckpt] saved step={global_step} -> {ckpt_path}")
+
+            if global_step in snapshot_steps:
+                snap_dir = out_dir / f"step_{global_step}_hf"
+                save_hf_bundle(
+                    model, sp_model_path, snap_dir, args.preset, args.reading_mode, args.add_dummy_prefix
+                )
+                print(f"[snapshot] saved step={global_step} -> {snap_dir}")
+    finally:
+        signal.signal(signal.SIGTERM, prev_sigterm)
+        signal.signal(signal.SIGINT, prev_sigint)
 
     final_dir = out_dir / "final"
     save_hf_bundle(

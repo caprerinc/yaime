@@ -422,18 +422,107 @@ def _load_sentencepiece_vocab(sp_path: Path) -> tuple[list[str], list[float], li
     return tokens, scores, ttypes, int(sp.bos_id()), int(sp.eos_id()), int(sp.unk_id())
 
 
+def _bf16_uint16_to_f32(u16_arr: Any) -> Any:
+    """Convert uint16 IEEE bfloat16 bit patterns to float32 using pure NumPy."""
+    import numpy as np
+
+    u16 = np.asarray(u16_arr, dtype=np.uint16)
+    return (u16.astype(np.uint32) << 16).view(np.float32)
+
+
+def _load_safetensors_numpy(st_file: Path) -> dict[str, Any]:
+    """Load F32/F16/BF16 safetensors purely with stdlib struct+json and NumPy (no torch required)."""
+    import math
+    import numpy as np
+
+    dtype_map = {
+        "F32": np.dtype("<f4"),
+        "F16": np.dtype("<f2"),
+        "F64": np.dtype("<f8"),
+        "I32": np.dtype("<i4"),
+        "I64": np.dtype("<i8"),
+        "U16": np.dtype("<u2"),
+        "U8": np.dtype("u1"),
+    }
+    weights: dict[str, Any] = {}
+    file_size = st_file.stat().st_size
+    if file_size < 8:
+        raise ValueError(f"Invalid safetensors file (too short): {st_file}")
+    with st_file.open("rb") as f:
+        hdr_len_raw = f.read(8)
+        if len(hdr_len_raw) != 8:
+            raise ValueError(f"Invalid safetensors file (truncated header length): {st_file}")
+        (hdr_len,) = struct.unpack("<Q", hdr_len_raw)
+        if hdr_len == 0 or 8 + hdr_len > file_size:
+            raise ValueError(f"Invalid safetensors header length ({hdr_len}) in {st_file}")
+        hdr_raw = f.read(hdr_len)
+        if len(hdr_raw) != hdr_len:
+            raise ValueError(f"Invalid safetensors file (truncated header): {st_file}")
+        header = json.loads(hdr_raw.decode("utf-8"))
+        if not isinstance(header, dict):
+            raise ValueError(f"Invalid safetensors header type in {st_file}")
+        data_base = 8 + hdr_len
+        payload_size = file_size - data_base
+        for name, meta in header.items():
+            if name == "__metadata__":
+                continue
+            if not isinstance(meta, dict):
+                raise ValueError(f"Invalid tensor entry '{name}' in {st_file}")
+            dt_str = str(meta["dtype"])
+            shape = tuple(int(d) for d in meta["shape"])
+            if any(d < 0 for d in shape):
+                raise ValueError(f"Negative dimension in tensor '{name}': {shape}")
+            offsets = meta["data_offsets"]
+            if not isinstance(offsets, list) or len(offsets) != 2:
+                raise ValueError(f"Invalid data_offsets for tensor '{name}' in {st_file}")
+            start, end = int(offsets[0]), int(offsets[1])
+            if start < 0 or end < start or end > payload_size:
+                raise ValueError(
+                    f"Out-of-bounds offsets [{start}, {end}] for tensor '{name}' in {st_file}"
+                )
+            elem_count = math.prod(shape) if shape else 1
+            nbytes = end - start
+            f.seek(data_base + start)
+            raw = f.read(nbytes)
+            if len(raw) != nbytes:
+                raise ValueError(f"Truncated tensor '{name}' in {st_file}")
+            if dt_str == "BF16":
+                expected = elem_count * 2
+                if nbytes != expected:
+                    raise ValueError(
+                        f"Byte size mismatch for BF16 tensor '{name}': {nbytes} != {expected}"
+                    )
+                u16 = np.frombuffer(raw, dtype=np.dtype("<u2")).reshape(shape)
+                weights[name] = _bf16_uint16_to_f32(u16)
+            elif dt_str in dtype_map:
+                np_dt = dtype_map[dt_str]
+                expected = elem_count * np_dt.itemsize
+                if nbytes != expected:
+                    raise ValueError(
+                        f"Byte size mismatch for {dt_str} tensor '{name}': {nbytes} != {expected}"
+                    )
+                arr = np.frombuffer(raw, dtype=np_dt).reshape(shape)
+                weights[name] = arr.astype(np.float32, copy=False)
+            else:
+                raise ValueError(f"Unsupported safetensors dtype '{dt_str}' for tensor '{name}'")
+    return weights
+
+
 def _load_hf_tensors(model_dir: Path) -> dict[str, Any]:
     import numpy as np
 
     st_file = model_dir / "model.safetensors"
     if st_file.exists():
-        from safetensors import safe_open
+        try:
+            from safetensors import safe_open
 
-        weights: dict[str, Any] = {}
-        with safe_open(str(st_file), framework="numpy") as f:
-            for k in f.keys():
-                weights[k] = f.get_tensor(k).astype(np.float32, copy=False)
-        return weights
+            weights: dict[str, Any] = {}
+            with safe_open(str(st_file), framework="numpy") as f:
+                for k in f.keys():
+                    weights[k] = f.get_tensor(k).astype(np.float32, copy=False)
+            return weights
+        except (TypeError, ImportError):
+            return _load_safetensors_numpy(st_file)
 
     pt_file = model_dir / "pytorch_model.bin"
     if pt_file.exists():
@@ -443,6 +532,20 @@ def _load_hf_tensors(model_dir: Path) -> dict[str, Any]:
         return {k: v.detach().cpu().float().numpy() for k, v in sd.items()}
 
     raise FileNotFoundError(f"Neither model.safetensors nor pytorch_model.bin found in {model_dir}")
+
+
+def verify_runtime_compatible_weights(weights: dict[str, Any]) -> None:
+    """Reject weights containing QK-Norm tensors not supported by shipped yaime-reranker."""
+    unsupported = sorted(
+        name
+        for name in weights.keys()
+        if name.endswith("q_norm.weight") or name.endswith("k_norm.weight")
+    )
+    if unsupported:
+        raise ValueError(
+            "Model contains unsupported QK-Norm tensors not handled by the shipped "
+            f"yaime-reranker GGUF loader: {', '.join(unsupported)}"
+        )
 
 
 import re
@@ -516,6 +619,7 @@ def export_hf_to_gguf(
 
     tokens, scores, ttypes, bos_id, eos_id, unk_id = _load_sentencepiece_vocab(sp_path)
     weights = _load_hf_tensors(model_dir)
+    verify_runtime_compatible_weights(weights)
 
     n_layers = int(cfg["num_hidden_layers"])
     hidden_size = int(cfg["hidden_size"])
@@ -594,6 +698,9 @@ def export_hf_to_gguf(
         add_dummy_prefix = bool(ymeta.get("add_dummy_prefix", True))
         writer.add_string("yaime.reading_mode", reading_mode)
         writer.add_bool("yaime.add_dummy_prefix", add_dummy_prefix)
+        fw = ymeta.get("framework")
+        if isinstance(fw, str) and fw.strip():
+            writer.add_string("yaime.train.framework", fw.strip())
     eff_lang = lang or str(ymeta.get("lang", "") or "ja")
     eff_charset = reading_charset or str(ymeta.get("reading_charset", "") or "hiragana")
     writer.add_string("yaime.lang", eff_lang)
@@ -706,7 +813,13 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument("--fusion-skip-margin", type=float, default=None, help="Optional calibrated LM skip margin written to yaime.fusion.skip_margin")
     p.add_argument("--hist-trained", action="store_true", help="Mark model as trained with <Y_HIST> (writes yaime.hist.trained/max_tokens/format_version)")
     p.add_argument("--hist-max-tokens", type=int, default=96, help="Max <Y_HIST> token budget written when --hist-trained is set")
-    p.add_argument("--release-strict", action="store_true", help="Require fusion metadata, license, datasets, and attribution-md verification")
+    p.add_argument(
+        "--release-strict",
+        "--strict-release",
+        dest="release_strict",
+        action="store_true",
+        help="Require fusion metadata, license, datasets, and attribution-md verification",
+    )
     return p
 
 

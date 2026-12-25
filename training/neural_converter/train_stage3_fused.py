@@ -17,8 +17,22 @@ import json
 import math
 import random
 import shutil
+import signal
 import time
 from pathlib import Path
+
+try:
+    from schedules import compute_lr, decay_phase_anneal
+except ImportError:
+    if __package__:
+        from .schedules import compute_lr, decay_phase_anneal
+    else:
+        import sys as _sys
+
+        _script_dir = str(Path(__file__).resolve().parent)
+        if _script_dir not in _sys.path:
+            _sys.path.insert(0, _script_dir)
+        from schedules import compute_lr, decay_phase_anneal
 
 from train_converter import (
     MemmapPackedSamples,
@@ -29,6 +43,48 @@ from train_converter import (
     encode_reading_char_kana,
     save_hf_bundle,
 )
+
+
+def compute_dev_kl_drift(
+    ref_probs_list: list[list[float]],
+    cur_scores_list: list[list[float]],
+) -> float:
+    """Pure-Python mean KL(p_ref || softmax(cur_scores)) across valid dev pools."""
+    total_kl = 0.0
+    valid = 0
+    for p_ref, scores in zip(ref_probs_list, cur_scores_list):
+        if len(p_ref) < 2 or len(scores) < 2 or len(p_ref) != len(scores):
+            continue
+        max_s = max(float(s) for s in scores)
+        if not math.isfinite(max_s):
+            return float("nan")
+        exps = [math.exp(float(s) - max_s) for s in scores]
+        lse = max_s + math.log(sum(exps))
+        kl = 0.0
+        for p, s in zip(p_ref, scores):
+            pf = float(p)
+            if pf <= 0.0:
+                continue
+            log_p = math.log(max(pf, 1e-12))
+            log_q = float(s) - lse
+            kl += pf * (log_p - log_q)
+        total_kl += max(0.0, kl)
+        valid += 1
+    return (total_kl / float(valid)) if valid > 0 else float("nan")
+
+
+def should_stop_on_kl_drift(
+    kl_history: list[float],
+    max_kl_drift: float,
+    patience: int,
+) -> bool:
+    """Return True when the last `patience` dev KL values are non-finite or exceed `max_kl_drift`."""
+    if max_kl_drift <= 0.0 or patience < 1 or len(kl_history) < patience:
+        return False
+    return all(
+        (not math.isfinite(float(v))) or (float(v) > float(max_kl_drift))
+        for v in kl_history[-patience:]
+    )
 
 
 def compute_lattice_penalty_nats(lat_cost: int, base_cost: int, has_ctx: bool) -> float:
@@ -416,6 +472,8 @@ def evaluate_stage3_dev_pools(
     batch_pools: int = 32,
     lm_skip_margin: float = 2.5,
     short_reading_beta_min: float = 1.0,
+    ref_probs_out: list[list[float]] | None = None,
+    ref_probs_in: list[list[float]] | None = None,
 ) -> dict[str, float]:
     """Evaluate Stage-3 dev pools: fused/runtime/k2k/baseline acc, skip frac, harm, margin (S3-4)."""
     import torch
@@ -434,6 +492,7 @@ def evaluate_stage3_dev_pools(
     broke = 0
     margin_sum = 0.0
     margin_cnt = 0
+    cur_fused_scores: list[list[float]] = []
 
     with torch.no_grad():
         for start in range(0, len(dev_pools), max(1, batch_pools)):
@@ -472,6 +531,13 @@ def evaluate_stage3_dev_pools(
                     sk_list[i] + float(eff_beta) * sl_list[i] - float(gamma) * lat_list[i]
                     for i in range(len(cands))
                 ]
+                if ref_probs_out is not None:
+                    max_f = max(fused_list)
+                    exps = [math.exp(v - max_f) for v in fused_list]
+                    z = sum(exps)
+                    ref_probs_out.append([e / z for e in exps])
+                if ref_probs_in is not None:
+                    cur_fused_scores.append(fused_list)
                 gold_idx = row["gold_idx"]
                 base_idx = next((i for i, c in enumerate(cands) if c.get("source") == "base_path"), 0)
                 k2k_pred = max(range(len(cands)), key=lambda i: sk_list[i])
@@ -526,7 +592,7 @@ def evaluate_stage3_dev_pools(
         model.train()
     if n == 0:
         return {"n": 0.0}
-    return {
+    result = {
         "n": float(n),
         "baseline_acc": base_ok / float(n),
         "k2k_acc": k2k_ok / float(n),
@@ -538,6 +604,9 @@ def evaluate_stage3_dev_pools(
         "harm_rate": (broke / float(fixed)) if fixed > 0 else (float(broke) if broke > 0 else 0.0),
         "mean_top2_margin": (margin_sum / float(margin_cnt)) if margin_cnt > 0 else 0.0,
     }
+    if ref_probs_in is not None:
+        result["dev_kl"] = compute_dev_kl_drift(ref_probs_in, cur_fused_scores)
+    return result
 
 
 def load_pools(pool_jsonl: Path, max_pools: int = 0) -> list[dict]:
@@ -586,7 +655,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument("--mode", choices=("fused_margin", "mwer", "k2k_only"), default="fused_margin")
     p.add_argument("--pool-jsonl", required=True, help="Scored pool JSONL from mine_stage3_pools.py / yaime-cli dump-pool --reranker")
     p.add_argument("--dev-pool-jsonl", type=str, default="", help="Optional heldout dev pool JSONL for periodic Stage-3 evaluation (S3-4)")
-    p.add_argument("--dev-max-pools", type=int, default=500, help="Max dev pools to evaluate (0 = all)")
+    p.add_argument("--dev-max-pools", type=int, default=0, help="Max dev pools to evaluate (0 = all)")
     p.add_argument("--init-from", required=True, help="Stage-2 HF bundle directory")
     p.add_argument("--out-dir", required=True, help="Output directory")
     p.add_argument("--mle-packed-dir", type=str, default="", help="Stage-2 K2K memmap dir for MLE anchor (required for fused_margin/mwer)")
@@ -608,6 +677,12 @@ def build_arg_parser() -> argparse.ArgumentParser:
     p.add_argument("--lm-anchor-batch-size", type=int, default=64, help="Batch size for raw-text LM anchor batches")
     p.add_argument("--ctx-lm-weight", type=float, default=0.3)
     p.add_argument("--lr", type=float, default=5e-5)
+    p.add_argument("--schedule", choices=("cosine", "wsd"), default="cosine", help="LR decay schedule")
+    p.add_argument("--decay-frac", type=float, default=0.2, help="Final decay phase fraction for WSD schedule / KL annealing")
+    p.add_argument("--min-lr-ratio", type=float, default=-1.0, help="Final LR / base LR ratio (< 0 uses schedule default)")
+    p.add_argument("--anneal-kl-floor", type=float, default=-1.0, help=">= 0 anneals kl_weight from --kl-weight down to this floor during decay phase")
+    p.add_argument("--max-kl-drift", type=float, default=0.25, help="Unconditional dev KL drift ceiling against step-0 fused distribution (0.0 disables)")
+    p.add_argument("--kl-drift-patience", type=int, default=2, help="Consecutive evals exceeding --max-kl-drift before early stop")
     p.add_argument("--weight-decay", type=float, default=0.05)
     p.add_argument("--warmup-steps", type=int, default=500)
     p.add_argument("--steps", type=int, default=20000)
@@ -642,11 +717,12 @@ def _format_dev_eval_log(step: int, stats: dict[str, float]) -> str:
         if "runtime_acc" in stats
         else ""
     )
+    kl_part = f" | dev_kl={stats['dev_kl']:.4f}" if "dev_kl" in stats else ""
     return (
         f"[eval-s3] step={step} | n={int(stats['n'])} | "
         f"{rt_part}fused={stats['fused_acc']*100:.2f}% | k2k={stats['k2k_acc']*100:.2f}% | "
         f"base={stats['baseline_acc']*100:.2f}% | +{int(stats['fixed'])}/-{int(stats['broke'])} | "
-        f"harm={stats['harm_rate']:.3f} | mean_top2_margin={stats['mean_top2_margin']:.3f}"
+        f"harm={stats['harm_rate']:.3f} | mean_top2_margin={stats['mean_top2_margin']:.3f}{kl_part}"
     )
 
 
@@ -718,6 +794,10 @@ def main() -> None:
     ctx_id = sp.piece_to_id("<Y_CTX>")
     read_id = sp.piece_to_id("<Y_READ>")
     eff_eval_every = args.eval_every if args.eval_every > 0 else args.save_every
+    eff_min_ratio = None if args.min_lr_ratio < 0.0 else float(args.min_lr_ratio)
+    dev_ref_probs: list[list[float]] = []
+    kl_history: list[float] = []
+    best_runtime_acc = -1.0
 
     if dev_pools:
         init_stats = evaluate_stage3_dev_pools(
@@ -732,8 +812,14 @@ def main() -> None:
             max_seq_len=args.max_seq_len,
             lm_skip_margin=args.lm_skip_margin,
             short_reading_beta_min=args.short_reading_beta_min,
+            ref_probs_out=dev_ref_probs,
         )
         print(_format_dev_eval_log(0, init_stats), flush=True)
+        if "runtime_acc" in init_stats:
+            best_runtime_acc = float(init_stats["runtime_acc"])
+            save_hf_bundle(
+                model, sp_path, out_dir / "best_hf", preset, args.reading_mode, add_dummy_prefix
+            )
 
     t0 = time.time()
     margin_sum = 0.0
@@ -741,167 +827,236 @@ def main() -> None:
     active_sum = 0.0
     n_seen = 0
 
-    for step in range(args.steps):
-        lr = cosine_lr(step, args.steps, args.warmup_steps, args.lr)
-        for g in optimizer.param_groups:
-            g["lr"] = lr
-        optimizer.zero_grad(set_to_none=True)
+    stop_requested = False
+    prev_sigterm = signal.getsignal(signal.SIGTERM)
+    prev_sigint = signal.getsignal(signal.SIGINT)
 
-        step_rows = [pools[rng.randrange(len(pools))] for _ in range(args.batch_size)]
-        scored_batch = score_multi_pools_fp32(
-            train_model,
-            sp,
-            step_rows,
-            device,
-            amp_dtype=amp_dtype,
-            reading_mode=args.reading_mode,
-            max_seq_len=args.max_seq_len,
-            need_lm=(args.mode != "k2k_only"),
+    def _handle_stop_signal(signum, _frame) -> None:
+        nonlocal stop_requested
+        stop_requested = True
+        print(
+            f"[signal] received signal {signum}; will save latest_hf and stop after current step",
+            flush=True,
         )
 
-        batch_loss = torch.zeros((), dtype=torch.float32, device=device)
-        valid_in_step = 0
-        for row, (s_k, s_l) in zip(step_rows, scored_batch):
-            if s_k is None or s_l is None:
-                continue
-            cands = row["candidates"]
-            has_ctx = bool(row["ctx"].strip())
-            lat_pen = torch.tensor(
-                [compute_lattice_penalty_nats(int(c.get("lattice_cost", 0)), row["base_cost"], has_ctx) for c in cands],
-                dtype=torch.float32,
-                device=device,
+    signal.signal(signal.SIGTERM, _handle_stop_signal)
+    signal.signal(signal.SIGINT, _handle_stop_signal)
+
+    try:
+        for step in range(args.steps):
+            lr = compute_lr(
+                step,
+                args.steps,
+                args.warmup_steps,
+                args.lr,
+                schedule=args.schedule,
+                decay_frac=args.decay_frac,
+                min_ratio=eff_min_ratio,
             )
-            neg_mask = torch.tensor(
-                [i != row["gold_idx"] and not bool(c.get("same_lexeme", False)) for i, c in enumerate(cands)],
-                dtype=torch.bool,
-                device=device,
+            cur_kl_weight = (
+                decay_phase_anneal(
+                    step, args.steps, args.decay_frac, args.kl_weight, args.anneal_kl_floor
+                )
+                if args.anneal_kl_floor >= 0.0
+                else args.kl_weight
             )
-            if not bool(neg_mask.any()):
-                continue
+            for g in optimizer.param_groups:
+                g["lr"] = lr
+            optimizer.zero_grad(set_to_none=True)
 
-            ref_scores = None
-            eff_beta = effective_fusion_beta(
-                args.beta, row["ctx"], row["reading"], args.short_reading_beta_min
-            )
-            has_multi_reading = any(
-                str(c.get("reading") or row["reading"]) != row["reading"] for c in cands
-            )
-            if all(isinstance(c.get("s_k2k"), (int, float)) and isinstance(c.get("s_lm"), (int, float)) for c in cands):
-                ref_vals = [
-                    float(c["s_k2k"]) + eff_beta * float(c["s_lm"]) - args.gamma * float(lat_pen[i].item())
-                    for i, c in enumerate(cands)
-                ]
-                ref_scores = torch.tensor(ref_vals, dtype=torch.float32, device=device)
-
-            pool_mode = args.mode
-            if args.mode != "k2k_only" and args.lm_skip_margin > 0.0 and not has_multi_reading and len(cands) >= 2:
-                k2k_lat_vals = (s_k.detach().float() - float(args.gamma) * lat_pen)
-                top2 = torch.topk(k2k_lat_vals, k=2).values
-                if float((top2[0] - top2[1]).item()) >= args.lm_skip_margin:
-                    pool_mode = "k2k_only"
-
-            ploss, stats = compute_stage3_disc_loss(
-                s_k,
-                s_l,
-                lat_pen,
-                row["gold_idx"],
-                neg_mask,
-                ref_scores=ref_scores,
-                is_easy=row["is_easy"],
-                mode=pool_mode,
-                beta=eff_beta,
-                gamma=args.gamma,
-                margin=args.margin,
-                margin_cap=args.margin_cap,
-                k2k_aux_weight=args.k2k_aux_weight,
-                kl_weight=args.kl_weight,
-                mwer_temp=args.mwer_temp,
-            )
-            batch_loss = batch_loss + ploss
-            margin_sum += stats["top2_margin"]
-            active_sum += stats["active"]
-            valid_in_step += 1
-
-        total_loss = (batch_loss / max(1, valid_in_step)) * float(args.disc_weight)
-
-        if mle_samples is not None:
-            idxs = [rng.randrange(len(mle_samples)) for _ in range(args.mle_batch_size)]
-            inp, lbl, mask, _ = _collate_batch([mle_samples[i] for i in idxs], pad_id, device)
-            with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_dtype is not None):
-                out = train_model(input_ids=inp, attention_mask=mask)
-                logits = out.logits[:, :-1, :].contiguous()
-                shift_inp = inp[:, 1:].contiguous()
-                shift_lbl = lbl[:, 1:].contiguous()
-                ce = torch.nn.functional.cross_entropy(
-                    logits.view(-1, logits.size(-1)), shift_inp.view(-1), reduction="none"
-                ).view_as(shift_inp)
-                w = (shift_lbl != -100).to(ce.dtype)
-                if args.ctx_lm_weight > 0.0:
-                    pos = torch.arange(inp.size(1), device=inp.device).unsqueeze(0)
-                    has_c = (inp == ctx_id).any(dim=1, keepdim=True)
-                    has_r = (inp == read_id).any(dim=1, keepdim=True)
-                    c_pos = (inp == ctx_id).to(torch.int64).argmax(dim=1, keepdim=True)
-                    r_pos = (inp == read_id).to(torch.int64).argmax(dim=1, keepdim=True)
-                    in_ctx = has_c & has_r & (pos > c_pos) & (pos < r_pos)
-                    w = torch.where(in_ctx[:, 1:], torch.full_like(w, args.ctx_lm_weight), w)
-                total_loss = total_loss + ((ce * w).sum() / w.sum().clamp_min(1.0)).float()
-
-        if lm_samples is not None and args.lm_anchor_every > 0 and ((step + 1) % args.lm_anchor_every == 0):
-            idxs = [rng.randrange(len(lm_samples)) for _ in range(max(1, args.lm_anchor_batch_size))]
-            inp, lbl, mask, _ = _collate_batch([lm_samples[i] for i in idxs], pad_id, device)
-            with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_dtype is not None):
-                out_lm = train_model(input_ids=inp, attention_mask=mask)
-                lm_logits = out_lm.logits[:, :-1, :].contiguous()
-                lm_shift_inp = inp[:, 1:].contiguous()
-                lm_shift_lbl = lbl[:, 1:].contiguous()
-                lm_ce = torch.nn.functional.cross_entropy(
-                    lm_logits.view(-1, lm_logits.size(-1)), lm_shift_inp.view(-1), reduction="none"
-                ).view_as(lm_shift_inp)
-                lm_w = (lm_shift_lbl != -100).to(lm_ce.dtype)
-                total_loss = total_loss + ((lm_ce * lm_w).sum() / lm_w.sum().clamp_min(1.0)).float()
-
-        if valid_in_step > 0 or mle_samples is not None:
-            total_loss.backward()
-            torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
-            optimizer.step()
-            loss_sum += float(total_loss.detach().item())
-            n_seen += valid_in_step
-
-        global_step = step + 1
-        if global_step % args.log_every == 0 or global_step == args.steps:
-            avg_l = loss_sum / max(1, args.log_every)
-            avg_m = margin_sum / max(1, n_seen)
-            avg_a = active_sum / max(1, n_seen)
-            print(
-                f"step {global_step}/{args.steps} | loss={avg_l:.4f} | mean_top2_margin={avg_m:.3f} "
-                f"| active={avg_a:.2f} | lr={lr:.2e} | elapsed={time.time()-t0:.1f}s"
-            )
-            loss_sum = 0.0
-            margin_sum = 0.0
-            active_sum = 0.0
-            n_seen = 0
-
-        if dev_pools and (global_step % eff_eval_every == 0 or global_step == args.steps):
-            dev_stats = evaluate_stage3_dev_pools(
-                model,
+            step_rows = [pools[rng.randrange(len(pools))] for _ in range(args.batch_size)]
+            scored_batch = score_multi_pools_fp32(
+                train_model,
                 sp,
-                dev_pools,
+                step_rows,
                 device,
-                amp_dtype,
-                beta=args.beta,
-                gamma=args.gamma,
+                amp_dtype=amp_dtype,
                 reading_mode=args.reading_mode,
                 max_seq_len=args.max_seq_len,
-                lm_skip_margin=args.lm_skip_margin,
-                short_reading_beta_min=args.short_reading_beta_min,
+                need_lm=(args.mode != "k2k_only"),
             )
-            print(_format_dev_eval_log(global_step, dev_stats), flush=True)
 
-        if global_step % args.save_every == 0 or global_step == args.steps:
-            save_hf_bundle(
-                model, sp_path, out_dir / f"step_{global_step}_hf", preset, args.reading_mode, add_dummy_prefix
-            )
-            print(f"[ckpt] saved step={global_step}")
+            batch_loss = torch.zeros((), dtype=torch.float32, device=device)
+            valid_in_step = 0
+            for row, (s_k, s_l) in zip(step_rows, scored_batch):
+                if s_k is None or s_l is None:
+                    continue
+                cands = row["candidates"]
+                has_ctx = bool(row["ctx"].strip())
+                lat_pen = torch.tensor(
+                    [compute_lattice_penalty_nats(int(c.get("lattice_cost", 0)), row["base_cost"], has_ctx) for c in cands],
+                    dtype=torch.float32,
+                    device=device,
+                )
+                neg_mask = torch.tensor(
+                    [i != row["gold_idx"] and not bool(c.get("same_lexeme", False)) for i, c in enumerate(cands)],
+                    dtype=torch.bool,
+                    device=device,
+                )
+                if not bool(neg_mask.any()):
+                    continue
+
+                ref_scores = None
+                eff_beta = effective_fusion_beta(
+                    args.beta, row["ctx"], row["reading"], args.short_reading_beta_min
+                )
+                has_multi_reading = any(
+                    str(c.get("reading") or row["reading"]) != row["reading"] for c in cands
+                )
+                if all(isinstance(c.get("s_k2k"), (int, float)) and isinstance(c.get("s_lm"), (int, float)) for c in cands):
+                    ref_vals = [
+                        float(c["s_k2k"]) + eff_beta * float(c["s_lm"]) - args.gamma * float(lat_pen[i].item())
+                        for i, c in enumerate(cands)
+                    ]
+                    ref_scores = torch.tensor(ref_vals, dtype=torch.float32, device=device)
+
+                pool_mode = args.mode
+                if args.mode != "k2k_only" and args.lm_skip_margin > 0.0 and not has_multi_reading and len(cands) >= 2:
+                    k2k_lat_vals = (s_k.detach().float() - float(args.gamma) * lat_pen)
+                    top2 = torch.topk(k2k_lat_vals, k=2).values
+                    if float((top2[0] - top2[1]).item()) >= args.lm_skip_margin:
+                        pool_mode = "k2k_only"
+
+                ploss, stats = compute_stage3_disc_loss(
+                    s_k,
+                    s_l,
+                    lat_pen,
+                    row["gold_idx"],
+                    neg_mask,
+                    ref_scores=ref_scores,
+                    is_easy=row["is_easy"],
+                    mode=pool_mode,
+                    beta=eff_beta,
+                    gamma=args.gamma,
+                    margin=args.margin,
+                    margin_cap=args.margin_cap,
+                    k2k_aux_weight=args.k2k_aux_weight,
+                    kl_weight=cur_kl_weight,
+                    mwer_temp=args.mwer_temp,
+                )
+                batch_loss = batch_loss + ploss
+                margin_sum += stats["top2_margin"]
+                active_sum += stats["active"]
+                valid_in_step += 1
+
+            total_loss = (batch_loss / max(1, valid_in_step)) * float(args.disc_weight)
+
+            if mle_samples is not None:
+                idxs = [rng.randrange(len(mle_samples)) for _ in range(args.mle_batch_size)]
+                inp, lbl, mask, _ = _collate_batch([mle_samples[i] for i in idxs], pad_id, device)
+                with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_dtype is not None):
+                    out = train_model(input_ids=inp, attention_mask=mask)
+                    logits = out.logits[:, :-1, :].contiguous()
+                    shift_inp = inp[:, 1:].contiguous()
+                    shift_lbl = lbl[:, 1:].contiguous()
+                    ce = torch.nn.functional.cross_entropy(
+                        logits.view(-1, logits.size(-1)), shift_inp.view(-1), reduction="none"
+                    ).view_as(shift_inp)
+                    w = (shift_lbl != -100).to(ce.dtype)
+                    if args.ctx_lm_weight > 0.0:
+                        pos = torch.arange(inp.size(1), device=inp.device).unsqueeze(0)
+                        has_c = (inp == ctx_id).any(dim=1, keepdim=True)
+                        has_r = (inp == read_id).any(dim=1, keepdim=True)
+                        c_pos = (inp == ctx_id).to(torch.int64).argmax(dim=1, keepdim=True)
+                        r_pos = (inp == read_id).to(torch.int64).argmax(dim=1, keepdim=True)
+                        in_ctx = has_c & has_r & (pos > c_pos) & (pos < r_pos)
+                        w = torch.where(in_ctx[:, 1:], torch.full_like(w, args.ctx_lm_weight), w)
+                    total_loss = total_loss + ((ce * w).sum() / w.sum().clamp_min(1.0)).float()
+
+            if lm_samples is not None and args.lm_anchor_every > 0 and ((step + 1) % args.lm_anchor_every == 0):
+                idxs = [rng.randrange(len(lm_samples)) for _ in range(max(1, args.lm_anchor_batch_size))]
+                inp, lbl, mask, _ = _collate_batch([lm_samples[i] for i in idxs], pad_id, device)
+                with torch.amp.autocast(device_type=device.type, dtype=amp_dtype, enabled=amp_dtype is not None):
+                    out_lm = train_model(input_ids=inp, attention_mask=mask)
+                    lm_logits = out_lm.logits[:, :-1, :].contiguous()
+                    lm_shift_inp = inp[:, 1:].contiguous()
+                    lm_shift_lbl = lbl[:, 1:].contiguous()
+                    lm_ce = torch.nn.functional.cross_entropy(
+                        lm_logits.view(-1, lm_logits.size(-1)), lm_shift_inp.view(-1), reduction="none"
+                    ).view_as(lm_shift_inp)
+                    lm_w = (lm_shift_lbl != -100).to(lm_ce.dtype)
+                    total_loss = total_loss + ((lm_ce * lm_w).sum() / lm_w.sum().clamp_min(1.0)).float()
+
+            if valid_in_step > 0 or mle_samples is not None:
+                total_loss.backward()
+                torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+                optimizer.step()
+                loss_sum += float(total_loss.detach().item())
+                n_seen += valid_in_step
+
+            global_step = step + 1
+            if global_step % args.log_every == 0 or global_step == args.steps:
+                avg_l = loss_sum / max(1, args.log_every)
+                avg_m = margin_sum / max(1, n_seen)
+                avg_a = active_sum / max(1, n_seen)
+                kl_w_fmt = f" | kl_w={cur_kl_weight:.4f}" if args.anneal_kl_floor >= 0.0 else ""
+                print(
+                    f"step {global_step}/{args.steps} | loss={avg_l:.4f} | mean_top2_margin={avg_m:.3f} "
+                    f"| active={avg_a:.2f} | lr={lr:.2e}{kl_w_fmt} | elapsed={time.time()-t0:.1f}s"
+                )
+                loss_sum = 0.0
+                margin_sum = 0.0
+                active_sum = 0.0
+                n_seen = 0
+
+            if stop_requested:
+                save_hf_bundle(
+                    model, sp_path, out_dir / "latest_hf", preset, args.reading_mode, add_dummy_prefix
+                )
+                print(f"[signal] graceful checkpoint saved at step={global_step}", flush=True)
+                return
+
+            if dev_pools and (global_step % eff_eval_every == 0 or global_step == args.steps):
+                dev_stats = evaluate_stage3_dev_pools(
+                    model,
+                    sp,
+                    dev_pools,
+                    device,
+                    amp_dtype,
+                    beta=args.beta,
+                    gamma=args.gamma,
+                    reading_mode=args.reading_mode,
+                    max_seq_len=args.max_seq_len,
+                    lm_skip_margin=args.lm_skip_margin,
+                    short_reading_beta_min=args.short_reading_beta_min,
+                    ref_probs_in=dev_ref_probs if dev_ref_probs else None,
+                )
+                print(_format_dev_eval_log(global_step, dev_stats), flush=True)
+                dev_kl = float(dev_stats.get("dev_kl", 0.0))
+                if "dev_kl" in dev_stats:
+                    kl_history.append(dev_kl)
+                rt_acc = float(dev_stats.get("runtime_acc", -1.0))
+                if rt_acc > best_runtime_acc and (args.max_kl_drift <= 0.0 or dev_kl <= args.max_kl_drift):
+                    best_runtime_acc = rt_acc
+                    save_hf_bundle(
+                        model, sp_path, out_dir / "best_hf", preset, args.reading_mode, add_dummy_prefix
+                    )
+                    print(
+                        f"[best] step={global_step} runtime_acc={rt_acc*100:.2f}% "
+                        f"dev_kl={dev_kl:.4f} -> {out_dir / 'best_hf'}",
+                        flush=True,
+                    )
+                if should_stop_on_kl_drift(kl_history, args.max_kl_drift, args.kl_drift_patience):
+                    save_hf_bundle(
+                        model, sp_path, out_dir / "latest_hf", preset, args.reading_mode, add_dummy_prefix
+                    )
+                    print(
+                        f"[early-stop] dev KL drift exceeded {args.max_kl_drift:.4f} for "
+                        f"{args.kl_drift_patience} consecutive evals "
+                        f"(last={[round(x, 4) for x in kl_history[-args.kl_drift_patience:]]}) "
+                        f"at step={global_step}",
+                        flush=True,
+                    )
+                    return
+
+            if global_step % args.save_every == 0 or global_step == args.steps:
+                save_hf_bundle(
+                    model, sp_path, out_dir / f"step_{global_step}_hf", preset, args.reading_mode, add_dummy_prefix
+                )
+                print(f"[ckpt] saved step={global_step}")
+    finally:
+        signal.signal(signal.SIGTERM, prev_sigterm)
+        signal.signal(signal.SIGINT, prev_sigint)
 
     save_hf_bundle(model, sp_path, out_dir / "final", preset, args.reading_mode, add_dummy_prefix)
     print(f"[done] Stage-3 ({args.mode}) -> {out_dir / 'final'}")
