@@ -29,7 +29,8 @@ pub struct TokenSpan {
 const KNOWN_LOWER_UNITS: &[&str] = &[
     "ms", "us", "ns", "px", "em", "rem", "vh", "vw", "pt", "pc", "kb", "mb", "gb", "tb", "pb",
     "kib", "mib", "gib", "hz", "khz", "mhz", "ghz", "fps", "bps", "kbps", "mbps", "gbps", "kg",
-    "mg", "km", "cm", "mm", "ml", "dl",
+    "mg", "km", "cm", "mm", "ml", "dl", "dcg", "ldk", "sldk", "dk", "dpi", "ppi", "rpm", "bpm",
+    "db",
 ];
 
 #[derive(Debug, Clone, Copy)]
@@ -727,6 +728,11 @@ fn scan_code_and_number_spans_inner(
                     u_end += 1;
                 }
                 if u_end > num_end {
+                    let mut full_alpha_end = num_end;
+                    while full_alpha_end < chunk_end && bytes[full_alpha_end].is_ascii_alphabetic() {
+                        full_alpha_end += 1;
+                    }
+                    let full_alpha_lower = raw[num_end..full_alpha_end].to_ascii_lowercase();
                     let max_cand = u_end - num_end;
                     for u_len in (1..=max_cand).rev() {
                         let cand_end = num_end + u_len;
@@ -740,13 +746,26 @@ fn scan_code_and_number_spans_inner(
                         let next_not_vowel_or_y = !next_byte
                             .map(|nb| matches!(nb.to_ascii_lowercase(), b'a' | b'i' | b'u' | b'e' | b'o' | b'y'))
                             .unwrap_or(false);
+                        let next_is_upper = next_byte.map(|nb| nb.is_ascii_uppercase()).unwrap_or(false);
+                        let next_is_lower = next_byte.map(|nb| nb.is_ascii_lowercase()).unwrap_or(false);
+                        let next_starts_title_word = next_is_upper
+                            && cand_end + 1 < chunk_end
+                            && bytes[cand_end + 1].is_ascii_lowercase();
+                        let is_title_en_word = next_is_lower
+                            && full_alpha_end - num_end >= 3
+                            && dict.lookup_en_exact(&full_alpha_lower).is_some();
                         let is_known_unit = KNOWN_LOWER_UNITS.contains(&unit_lower.as_str())
-                            || (unit_str == "s" && next_not_vowel_or_y)
+                            || (matches!(unit_str, "s" | "d") && next_not_vowel_or_y)
+                            || (matches!(unit_str, "k" | "g")
+                                && next_not_vowel_or_y
+                                && next_byte != Some(unit_str.as_bytes()[0]))
                             || (unit_str.chars().all(|c| c.is_ascii_uppercase())
-                                && ((matches!(unit_str, "K" | "G") && next_not_vowel_or_y)
+                                && ((matches!(unit_str, "D" | "K" | "G" | "F" | "W" | "V" | "A")
+                                    && (!next_is_upper || next_starts_title_word)
+                                    && !is_title_en_word)
                                     || matches!(
                                         unit_str,
-                                        "KB" | "MB" | "GB" | "TB" | "PB" | "PX" | "MS" | "HZ" | "W" | "V" | "A"
+                                        "KB" | "MB" | "GB" | "TB" | "PB" | "PX" | "MS" | "HZ"
                                     )));
                         if is_known_unit {
                             out.push(TokenSpan {
@@ -1573,16 +1592,45 @@ fn is_hyphen_code_or_en(s: &str, dict: &Dictionary) -> bool {
                 let alpha_tail = &seg[d_end..];
                 if !alpha_tail.is_empty() {
                     let lower_tail = alpha_tail.to_ascii_lowercase();
-                    if crate::romaji::is_clean_romaji_syllables(&lower_tail) {
+                    let unit_stripped_tail = ["DCG", "dcg", "LDK", "ldk", "SLDK", "sldk", "DK", "dk"]
+                        .iter()
+                        .find_map(|p| alpha_tail.strip_prefix(p))
+                        .or_else(|| {
+                            let first = alpha_tail.as_bytes()[0];
+                            if matches!(
+                                first,
+                                b'D' | b'd' | b'K' | b'k' | b'G' | b'g' | b'F' | b'W' | b'V' | b'A'
+                            ) && alpha_tail.len() >= 2
+                                && alpha_tail.as_bytes()[1].is_ascii_lowercase()
+                            {
+                                Some(&alpha_tail[1..])
+                            } else {
+                                None
+                            }
+                        });
+                    let romaji_before_hyphen = crate::romaji::is_clean_romaji_syllables(&lower_tail)
+                        || unit_stripped_tail.is_some_and(|t| {
+                            t.bytes().all(|b| b.is_ascii_lowercase())
+                                && crate::romaji::is_clean_romaji_syllables(t)
+                        });
+                    if romaji_before_hyphen {
                         if let Some(next_seg) = segs.get(idx + 1) {
                             let next_lower = next_seg.to_ascii_lowercase();
-                            if crate::romaji::is_clean_romaji_syllables(&next_lower)
-                                && dict.lookup_en_exact(&next_lower).is_none()
+                            let next_is_real_en = next_lower.len() >= 3
+                                && dict
+                                    .lookup_en_exact(&next_lower)
+                                    .is_some_and(|e| !e.is_upper_only());
+                            if next_seg.bytes().all(|b| b.is_ascii_lowercase())
+                                && crate::romaji::is_clean_romaji_syllables(&next_lower)
+                                && !next_is_real_en
                             {
                                 return false;
                             }
                         }
-                        if idx + 1 == segs.len() && starts_with_strong_ja_particle(&lower_tail) {
+                        if idx + 1 == segs.len()
+                            && crate::romaji::is_clean_romaji_syllables(&lower_tail)
+                            && starts_with_strong_ja_particle(&lower_tail)
+                        {
                             return false;
                         }
                     }
@@ -4791,5 +4839,61 @@ mod tests {
         assert!(is_pure_camel_or_ident("toBase64", &dict));
         assert!(is_pure_camel_or_ident("toString", &dict));
         assert!(is_pure_camel_or_ident("iPhone16", &dict));
+    }
+
+    #[test]
+    fn test_numeric_dimension_and_floor_units() {
+        let dict = custom_dict(&["days", "docker", "model", "array"]);
+        for (input, want) in [
+            ("3D", "3D"),
+            ("3Dmoderu", "3D"),
+            ("3Danime", "3D"),
+            ("3DModel", "3D"),
+            ("3dmoderu", "3d"),
+            ("3DCGwo", "3DCG"),
+            ("4Keizou", "4K"),
+            ("1Fniiku", "1F"),
+            ("3LDKnobukken", "3LDK"),
+        ] {
+            let spans = scan_code_and_number_spans(input, &dict);
+            assert!(
+                spans
+                    .iter()
+                    .any(|s| s.kind == SpanKind::EnCode && s.start == 0 && s.surface == want),
+                "expected EnCode span '{want}' for '{input}', got {spans:?}"
+            );
+        }
+        for (input, forbidden) in [
+            ("3do", "3d"),
+            ("3dai", "3d"),
+            ("3de", "3d"),
+            ("4kai", "4k"),
+            ("3Days", "3D"),
+            ("3GPP", "3G"),
+        ] {
+            let spans = scan_code_and_number_spans(input, &dict);
+            assert!(
+                !spans.iter().any(|s| s.surface == forbidden),
+                "unexpected unit span '{forbidden}' for '{input}': {spans:?}"
+            );
+        }
+        for ja_hyphen in ["2Dge-mu", "3Dge-mu", "3DCGge-mu"] {
+            let spans = scan_code_and_number_spans(ja_hyphen, &dict);
+            assert!(
+                !spans
+                    .iter()
+                    .any(|s| s.kind == SpanKind::EnCode && s.start == 0 && s.end == ja_hyphen.len()),
+                "must not mark '{ja_hyphen}' as whole EnCode: {spans:?}"
+            );
+        }
+        for en_hyphen in ["3d-model", "2d-array"] {
+            let spans = scan_code_and_number_spans(en_hyphen, &dict);
+            assert!(
+                spans
+                    .iter()
+                    .any(|s| s.kind == SpanKind::EnCode && s.start == 0 && s.end == en_hyphen.len()),
+                "expected '{en_hyphen}' to stay whole EnCode: {spans:?}"
+            );
+        }
     }
 }

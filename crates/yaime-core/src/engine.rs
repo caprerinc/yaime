@@ -11398,4 +11398,62 @@ mod tests {
             resp.preedit
         );
     }
+
+    #[test]
+    fn test_numeric_dimension_3d_model_and_space_sequences() {
+        let dict_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../build/yaime.dict");
+        if !dict_path.exists() {
+            return;
+        }
+        let dict = Dictionary::open(&dict_path).expect("open real dict");
+        let eng = YaimeEngine::new(dict, None);
+        let ctx = SurroundingContext::default();
+
+        for (raw, expected) in [
+            ("3Dmoderu", "3D モデル"),
+            ("3Dmoderutte", "3D モデルって"),
+            ("3Dmoderu,", "3D モデル、"),
+            ("3dmoderu", "3d モデル"),
+            ("3DCGwo", "3DCG を"),
+            ("3DCGmoderu", "3DCG モデル"),
+            ("2Dge-mu", "2D ゲーム"),
+            ("3Dge-mu", "3D ゲーム"),
+            ("3dge-mu", "3d ゲーム"),
+            ("3Danime", "3D アニメ"),
+            ("4Keizou", "4K 映像"),
+            ("5Gtaiou", "5G 対応"),
+            ("1Fniiku", "1F に行く"),
+            ("3LDKnobukken", "3LDK の物件"),
+            ("3D model", "3D model"),
+            ("3do", "3 度"),
+            ("3dan", "3 弾"),
+            ("3dai", "3 代"),
+            ("3de", "3 で"),
+            ("4kai", "4 回"),
+            ("3gatu", "3 月"),
+            ("3ken", "3 件"),
+        ] {
+            let mut s = eng.new_session();
+            let resp = type_text(&mut s, raw, &ctx);
+            assert_eq!(resp.preedit, expected, "unexpected output for '{raw}'");
+        }
+
+        // `3D` + Space + `moderu` must stay `3D モデル` (never `3 モデル`)
+        for (prefix, expected) in [("3D", "3D モデル"), ("3d", "3d モデル")] {
+            let mut s = eng.new_session();
+            let _ = type_text(&mut s, prefix, &ctx);
+            let _ = s.process_logical_key(LogicalKey::Space, 0, ctx.clone());
+            let resp = type_text(&mut s, "moderu", &ctx);
+            assert_eq!(
+                resp.preedit, expected,
+                "unexpected output for '{prefix}' + Space + 'moderu'"
+            );
+            let enter = s.process_logical_key(LogicalKey::Enter, 0, ctx.clone());
+            assert_eq!(
+                enter.committed, expected,
+                "unexpected committed text for '{prefix}' + Space + 'moderu'"
+            );
+        }
+    }
 }

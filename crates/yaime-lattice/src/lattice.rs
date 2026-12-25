@@ -5746,10 +5746,12 @@ fn add_layer1_romaji_repairs(
                             }
                         }
                     }
-                    // Delete stray consonant (key-bounce) — guard against mangling incomplete EN spans.
+                    // Delete stray consonant (key-bounce) — guard against mangling incomplete EN spans
+                    // or explicitly Shift-typed uppercase letters (`3Dmoderu,` -> never `3 モデル、`).
                     let adjacent_stray = (w_e < span_end && stray_positions.contains(&w_e))
                         || (w_s > span_start && stray_positions.contains(&(w_s - 1)));
-                    if orig_lower.len() >= 4 && !adjacent_stray {
+                    let stray_is_upper = raw.as_bytes()[stray_abs].is_ascii_uppercase();
+                    if orig_lower.len() >= 4 && !adjacent_stray && !stray_is_upper {
                         let mut b = orig_lower.as_bytes().to_vec();
                         b.remove(stray_rel);
                         if let Ok(s) = String::from_utf8(b) {
