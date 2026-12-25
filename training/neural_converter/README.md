@@ -92,13 +92,30 @@ node scripts/bench-neural-compare.mjs \
   --out-json build/bench-compare.json
 ```
 
+## Pure-JAX Training Stack, Colab Ops & Statistical Evaluation
+
+Alongside the PyTorch scripts above, YAIME supports a pure-JAX training stack (`schedules.py`, `jax_model.py`, `jax_export.py`, `jax_train.py`, `jax_stage3.py`) with:
+
+- **Muon + WSD schedule**: Muon optimizer updates paired with a Warmup–Stable–Decay (WSD) learning-rate schedule for high-throughput pretraining and controlled cooldown decay.
+- **Unconditional Stage-3 KL-drift early stopping**: Stage-3 discriminative fine-tuning halts unconditionally when KL divergence from the reference snapshot exceeds the configured drift budget.
+
+### Colab Runner & CPU-Pinned Evaluation Sidecar
+
+- [`scripts/colab_runner.py`](../../scripts/colab_runner.py) (pure Python stdlib): Validates detected accelerator tags (`--allowed-hw-tags`), pins training CPUs (`--train-cpus` on Linux), restores and atomically saves persistent XLA/Inductor compiler cache archives (`JAX_COMPILATION_CACHE_DIR`, `TORCHINDUCTOR_CACHE_DIR`), mirrors checkpoints with SHA-256 verification and two-generation `.prev` atomic swaps (`mirror_sha256.json`), forwards `SIGTERM` with a grace period before `SIGKILL`, and supports optional `--auto-unassign`.
+- [`scripts/eval_sidecar.py`](../../scripts/eval_sidecar.py) (pure Python stdlib): Runs strictly CPU-only (`CUDA_VISIBLE_DEVICES=""`, `JAX_PLATFORMS="cpu"`, optional `--sidecar-cpus`), discovers ready `step_<N>_hf` / `best_hf` / `final` snapshots (ignoring `.tmp` directories), tracks evaluated fingerprints in `sidecar_state.json`, appends durable JSONL evaluation records, and enforces strict non-relaxing `--min-acc` regression gates.
+
+### Statistical Evaluation Harness
+
+- [`eval_stats.py`](eval_stats.py) (pure Python stdlib): Provides deterministic nonparametric bootstrap confidence intervals (`bootstrap_proportion_ci`, `paired_bootstrap_diff_ci`), overflow-safe log-space exact two-sided McNemar tests (`exact_mcnemar_pvalue`), explicit `N=<n>` formatting with low-sample warnings for `N < 32` (`format_rate_with_ci`), and strict threshold assertions (`assert_eval_gate`).
+- [`eval_pool_rerank.py`](eval_pool_rerank.py): Extends offline rerank & LM-fusion sweeps with per-config `ci_95`, `paired_vs_base` (`diff_pt`, `ci_95_pt`, `mcnemar_p`), and `low_n_warning` fields while preserving existing JSON keys and printing explicit `N=<n>`, 95% CI, and McNemar p-value columns.
+
 ## Standalone Pipeline Self-Check
 
-Verify notebook JSON validity, URL/license filtering, eval-leak rejection, RoPE permutation bijection math, and GGUF v3 layout locally (no GPU or HuggingFace download required):
+Verify notebook JSON validity, URL/license filtering, eval-leak rejection, RoPE permutation bijection math, GGUF v3 layout, Colab ops, and statistical evaluation locally (no GPU or HuggingFace download required):
 
 ```bash
 python3 training/neural_converter/test_pipeline.py
-python3 -m unittest training/neural_converter/test_v8_pipeline.py training/neural_converter/test_tier3_corpus.py
+python3 -m unittest training/neural_converter/test_v8_pipeline.py training/neural_converter/test_tier3_corpus.py training/neural_converter/test_eval_stats.py training/neural_converter/test_colab_ops.py training/neural_converter/test_jax_pipeline.py
 ```
 
 ## Related Open-Source Work

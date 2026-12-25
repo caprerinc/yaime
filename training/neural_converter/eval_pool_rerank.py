@@ -14,7 +14,23 @@ import math
 from pathlib import Path
 from typing import Any
 
-from train_stage3_fused import compute_lattice_penalty_nats, effective_fusion_beta
+if __package__:
+    from .eval_stats import (
+        MIN_RECOMMENDED_N,
+        bootstrap_proportion_ci,
+        paired_bootstrap_diff_ci,
+    )
+else:
+    from eval_stats import (
+        MIN_RECOMMENDED_N,
+        bootstrap_proportion_ci,
+        paired_bootstrap_diff_ci,
+    )
+
+if __package__:
+    from .train_stage3_fused import compute_lattice_penalty_nats, effective_fusion_beta
+else:
+    from train_stage3_fused import compute_lattice_penalty_nats, effective_fusion_beta
 
 DEFAULT_BETAS = (0.0, 0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0)
 DEFAULT_GAMMAS = (1.0,)
@@ -140,6 +156,8 @@ def _score_config(
     rare_passed = 0
     margins: list[float] = []
     multi_cand_total = 0
+    base_hits: list[int] = []
+    pred_hits: list[int] = []
 
     skip_stats: dict[float, dict[str, int]] = {}
     if lm_skip_thresholds and lm_skip_gamma is not None:
@@ -171,6 +189,8 @@ def _score_config(
         pred_idx, margin = _argmax_and_margin(scores)
         pred_surface = cands[pred_idx]["surface"]
         pred_ok = pred_surface == gold
+        base_hits.append(1 if base_ok else 0)
+        pred_hits.append(1 if pred_ok else 0)
 
         if pred_ok:
             passed += 1
@@ -212,6 +232,13 @@ def _score_config(
 
     net = fixed - broke
     harm_rate = (broke / fixed) if fixed > 0 else None
+    ci_95 = bootstrap_proportion_ci(pred_hits)
+    paired = paired_bootstrap_diff_ci(base_hits, pred_hits)
+    paired_vs_base: dict[str, Any] = {
+        **paired,
+        "diff_pt": 100.0 * paired["diff"],
+        "ci_95_pt": [100.0 * paired["ci_low"], 100.0 * paired["ci_high"]],
+    }
     result: dict[str, Any] = {
         "name": name,
         "beta": beta,
@@ -232,6 +259,9 @@ def _score_config(
         "rare_sense_pct": (100.0 * rare_passed / rare_total) if rare_total else 0.0,
         "multi_cand_total": multi_cand_total,
         "mean_top2_margin": (sum(margins) / len(margins)) if margins else None,
+        "ci_95": ci_95,
+        "paired_vs_base": paired_vs_base,
+        "low_n_warning": total < MIN_RECOMMENDED_N,
     }
     if skip_stats:
         sim_rows: list[dict[str, Any]] = []
@@ -332,17 +362,24 @@ def _fmt_harm(res: dict[str, Any]) -> str:
     return f"{res['harm_rate']:.3f}"
 
 
+def _fmt_pvalue(p: float) -> str:
+    if p < 1e-3:
+        return f"{p:.2e}"
+    return f"{p:.4f}"
+
+
 def _print_report(report: dict[str, Any], skipped: int) -> None:
     sm = report["summary"]
+    warn = f" [WARN: N={sm['total']} < {MIN_RECOMMENDED_N}]" if sm["total"] < MIN_RECOMMENDED_N else ""
     print(
-        f"Pools: total={sm['total']} (skipped={skipped}, multi_cand={sm['multi_cand_total']}), "
+        f"Pools: N={sm['total']} (skipped={skipped}, multi_cand={sm['multi_cand_total']}){warn}, "
         f"lattice_base={sm['lattice_baseline_passed']}/{sm['total']} ({sm['lattice_baseline_pct']:.1f}%), "
         f"oracle_in_pool={sm['gold_in_pool']}/{sm['total']} ({sm['oracle_pct']:.1f}%), "
         f"rare_sense_total={sm['rare_sense_total']}"
     )
     print(
-        f"{'config':<18} {'acc':>13} {'fix/brk':>9} {'net_pt':>7} "
-        f"{'harm':>6} {'rare':>12} {'margin':>7}"
+        f"{'config':<18} {'acc':>13} {'95% CI':>16} {'fix/brk':>9} {'net_pt':>7} "
+        f"{'McNemar p':>10} {'harm':>6} {'rare':>12} {'margin':>7}"
     )
     for row in [report["k2k_raw"], report["lm_raw"], *report["sweep"]]:
         margin_s = f"{row['mean_top2_margin']:.3f}" if row["mean_top2_margin"] is not None else "n/a"
@@ -352,16 +389,19 @@ def _print_report(report: dict[str, Any], skipped: int) -> None:
             else "0/0"
         )
         acc_s = f"{row['passed']}/{row['total']} ({row['pct']:.1f}%)"
+        ci = row["ci_95"]
+        ci_s = f"[{ci['ci_low'] * 100.0:.1f},{ci['ci_high'] * 100.0:.1f}%]"
+        p_s = _fmt_pvalue(float(row["paired_vs_base"]["mcnemar_p"]))
         fb_s = f"+{row['fixed']}/-{row['broke']}"
         print(
-            f"{row['name']:<18} {acc_s:>13} {fb_s:>9} {row['net_pt']:>+6.2f}p "
-            f"{_fmt_harm(row):>6} {rare_s:>12} {margin_s:>7}"
+            f"{row['name']:<18} {acc_s:>13} {ci_s:>16} {fb_s:>9} {row['net_pt']:>+6.2f}p "
+            f"{p_s:>10} {_fmt_harm(row):>6} {rare_s:>12} {margin_s:>7}"
         )
 
     best = report["best_fused"]
     print(
         f"Best fused: {best['name']} -> {best['passed']}/{sm['total']} ({best['pct']:.1f}%, "
-        f"net {best['net_pt']:+.2f} pt)"
+        f"net {best['net_pt']:+.2f} pt, N={sm['total']}){warn}"
     )
 
     sim_targets = [r for r in report["sweep"] if r.get("lm_skip_simulation")]

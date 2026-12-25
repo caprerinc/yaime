@@ -77,7 +77,7 @@ jobs:
           node scripts/validate-packs.mjs --packs-dir packs --verify-cli ./target/release/yaime-cli --dict build/yaime.dict --corpus data/eval_corpus.tsv --corpus data/heldout_eval.tsv
           node --test scripts/sign-app-manifest.test.mjs
           python3 training/neural_converter/test_pipeline.py
-          python3 -m unittest training/neural_converter/test_v8_pipeline.py training/neural_converter/test_tier3_corpus.py
+          python3 -m unittest training/neural_converter/test_v8_pipeline.py training/neural_converter/test_tier3_corpus.py training/neural_converter/test_eval_stats.py training/neural_converter/test_colab_ops.py training/neural_converter/test_jax_pipeline.py
           /usr/bin/codesign --verify --deep --strict build/YAIME.app
           /usr/bin/plutil -lint build/YAIME.app/Contents/Info.plist
           if [ -n "${YAIME_DICT_PUBLIC_KEY:-}" ]; then
