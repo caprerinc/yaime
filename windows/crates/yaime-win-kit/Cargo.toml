@@ -10,7 +10,7 @@ publish = false
 yaime-core = { path = "../../../crates/yaime-core" }
 yaime-dict = { path = "../../../crates/yaime-dict" }
 yaime-reranker = { path = "../../../crates/yaime-reranker" }
-base64 = "0.22"
+base64 = "0.23"
 ed25519-dalek = { version = "2", default-features = false, features = ["alloc"] }
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 serde = { version = "1", features = ["derive"] }
