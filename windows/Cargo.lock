@@ -498,7 +498,7 @@ checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
 
 [[package]]
 name = "yaime-core"
-version = "0.7.1"
+version = "0.7.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -510,7 +510,7 @@ dependencies = [
 
 [[package]]
 name = "yaime-dict"
-version = "0.7.1"
+version = "0.7.2"
 dependencies = [
  "memmap2",
  "serde",
@@ -519,7 +519,7 @@ dependencies = [
 
 [[package]]
 name = "yaime-lattice"
-version = "0.7.1"
+version = "0.7.2"
 dependencies = [
  "yaime-dict",
  "yaime-spacing",
@@ -527,14 +527,14 @@ dependencies = [
 
 [[package]]
 name = "yaime-reranker"
-version = "0.7.1"
+version = "0.7.2"
 dependencies = [
  "memmap2",
 ]
 
 [[package]]
 name = "yaime-settings"
-version = "0.7.1"
+version = "0.7.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -546,11 +546,11 @@ dependencies = [
 
 [[package]]
 name = "yaime-spacing"
-version = "0.7.1"
+version = "0.7.2"
 
 [[package]]
 name = "yaime-tsf"
-version = "0.7.1"
+version = "0.7.2"
 dependencies = [
  "windows",
  "windows-core",
@@ -561,7 +561,7 @@ dependencies = [
 
 [[package]]
 name = "yaime-win-kit"
-version = "0.7.1"
+version = "0.7.2"
 dependencies = [
  "base64",
  "ed25519-dalek",

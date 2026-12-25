@@ -4,6 +4,12 @@ All notable changes to YAIME are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.2] - 2026-12-26
+
+### Fixed
+- **Numeric Dimension / Unit Suffixes (`3D`, `3DCG`, `1F`, `3LDK`, `4K`, `5G`)**: Added numeric unit recognition for dimension, floor, and technical suffixes (`D`, `d`, `DCG`, `F`, `LDK`, `SLDK`, `DK`, `DPI`, `PPI`, `RPM`, `BPM`, `dB`) and allowed uppercase single-letter units before Japanese vowels (`3Danime`, `4Keizou`, `5Geria`) while preserving Japanese counters (`3do`, `3dai`, `3de`, `4kai`, `3gatu`) and English/acronym tokens (`3Days`, `3GPP`). Fixes `3D` + Space + `moderu` dropping `D` (`3 モデル` → `3D モデル`) and continuous inputs like `3Dmoderu`, `3dmoderu`, and `3DCGwo`.
+- **Katakana Chōonpu After Numeric Units & Uppercase Stray Guard**: Prevented `is_hyphen_code_or_en` from swallowing hyphenated katakana after numeric units (`2Dge-mu` → `2D ゲーム`, `3Dge-mu` → `3D ゲーム`) while keeping `3d-model` / `2d-array`, and prevented Layer 1 key-bounce typo deletion from deleting Shift-typed uppercase letters (`3Dmoderu,` → `3D モデル、`).
+
 ## [0.7.1] - 2026-12-25
 
 ### Fixed
