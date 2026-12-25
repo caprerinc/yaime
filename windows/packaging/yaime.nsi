@@ -5,7 +5,7 @@
 !include "LogicLib.nsh"
 
 !ifndef YAIME_VERSION
-  !define YAIME_VERSION "0.7.0"
+  !define YAIME_VERSION "0.7.1"
 !endif
 !ifndef STAGE_DIR
   !define STAGE_DIR "build\win-stage"

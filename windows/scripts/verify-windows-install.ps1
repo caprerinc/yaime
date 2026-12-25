@@ -1,7 +1,7 @@
 ﻿param(
     [Parameter(Mandatory = $true)]
     [string]$InstallerPath,
-    [string]$Version = "0.7.0",
+    [string]$Version = "0.7.1",
     [string]$WinRoot = ""
 )
 

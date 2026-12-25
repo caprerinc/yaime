@@ -4,6 +4,13 @@ All notable changes to YAIME are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.1] - 2026-12-25
+
+### Fixed
+- **English-Phrase Left Context & Katakana Long-Vowel Hyphens**: Prevented TitleCase or Japanese-mixed left context (such as `Gemini に Decisions API `) from trapping subsequent Japanese input in raw ASCII until Space, and fixed katakana long-vowel hyphen words (`ko-do`, `mo-do`, `supe-su`, etc.) while keeping English hyphenated compounds (`to-do`, `go-to`, `in-app`, `re-run`, `react-dom`).
+- **Digit + Particle + TitleCase & CamelCase+Digit Conversion**: Fixed tokenizer boundary detection so mixed version/brand phrases (`UE5toUnity6notigaiha?`, `GPT4toClaude3notigaiha?`, `2026noGoogle`, `iPhone16wo`) convert naturally to Japanese while preserving code identifiers (`useState`, `toBase64`, `toString`, `iPhone16`).
+- **Uppercase Single Letters & Capitalized English Word Casing**: Preserved user capitalization on non-proper English words (`A`, `Test`, `TEST`, `Config`, `Deploy`, `Commit`) instead of lowercasing them (`a`, `test`, `config`), kept proper/acronym canonicalization (`GitHub`, `API`), and added single uppercase ASCII `EnWord` handling so `E`, `O`, `U`, `Option E`, `Plan O`, `Type U`, and `A to E` stay uppercase Latin while lowercase `a`/`o`/`u` and TitleCase Japanese words (`Ame`, `Eki`, `Umi`) continue converting normally.
+
 ## [0.7.0] - 2026-12-23
 
 ### Added

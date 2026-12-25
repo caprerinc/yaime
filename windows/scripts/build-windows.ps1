@@ -1,6 +1,6 @@
 ﻿param(
     [string]$OutDir = "build\win-release",
-    [string]$Version = $(if ($env:YAIME_VERSION) { $env:YAIME_VERSION } else { "0.7.0" }),
+    [string]$Version = $(if ($env:YAIME_VERSION) { $env:YAIME_VERSION } else { "0.7.1" }),
     [string]$BuildNumber = $(if ($env:YAIME_BUILD_NUMBER) { $env:YAIME_BUILD_NUMBER } else { "1" }),
     [string]$DictPath = ""
 )

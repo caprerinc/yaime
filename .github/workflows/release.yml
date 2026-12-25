@@ -1,9 +1,9 @@
 name: Release
 
+# Official signed/notarized releases are built via the private signing pipeline
+# and attached directly to GitHub Releases. Keep this workflow manual-only
+# (`workflow_dispatch`) for ad-hoc/unsigned test builds on public runners.
 on:
-  push:
-    tags:
-      - 'v*'
   workflow_dispatch:
     inputs:
       version:
