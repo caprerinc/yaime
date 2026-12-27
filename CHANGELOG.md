@@ -4,6 +4,15 @@ All notable changes to YAIME are documented in this file.
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.3] - 2026-12-27
+
+### Added
+- **Windows US-Keyboard IME Toggle (`Alt+\`` & Configurable `Ctrl+Space`)**: Registered Windows TSF preserved keys (`ITfKeystrokeMgr::PreserveKey` / `OnPreservedKey`) for `Alt+\``, `半角/全角` (`VK_KANJI`, `VK_OEM_AUTO`, `VK_OEM_ENLW`), `IME ON`/`OFF`, and configurable bare `Ctrl+Space` (`ctrl_space_switch`, enabled by default; `Ctrl+Shift+Space` / `Ctrl+Alt+Space` remain untouched for IDE hints) so host apps no longer swallow language-toggle shortcuts. Added the corresponding checkbox in Windows Settings and real-DLL `OnPreservedKey` assertions in `com_tsf_smoke`.
+- **Training & Evaluation Infrastructure**: Added pure-JAX Llama training stack (`schedules.py`, `jax_model.py`, `jax_export.py`, `jax_train.py`, `jax_stage3.py`), Muon/WSD schedules and unconditional full-dev KL-drift early stopping across JAX and PyTorch trainers, strict safetensors validation in `export_gguf.py`, pure-stdlib Colab runner / CPU-pinned eval sidecar, and Bootstrap/McNemar statistical evaluation utilities.
+
+### Changed / Fixed
+- **Release Optimization & Hot-Path Zero-Alloc**: Enabled `[profile.release]` (`opt-level = 3`, `lto = "fat"`, `codegen-units = 1`) for macOS and Windows release builds, eliminated per-layer/per-call heap allocations in `yaime-reranker`, added multi-thread FNV-1a determinism gates, and fixed a UTF-8 slicing panic during embedded English compound scanning on mixed Japanese/ASCII inputs.
+
 ## [0.7.2] - 2026-12-26
 
 ### Fixed
