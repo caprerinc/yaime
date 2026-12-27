@@ -101,6 +101,8 @@ pub struct EngineConfig {
     #[serde(default = "default_false")]
     pub cmd_tap_switch: bool,
     #[serde(default = "default_true")]
+    pub ctrl_space_switch: bool,
+    #[serde(default = "default_true")]
     pub auto_dict_update: bool,
     #[serde(default = "default_true")]
     pub use_full_field_context: bool,
@@ -147,6 +149,7 @@ impl Default for EngineConfig {
             agent_notation: true,
             show_candidates_while_composing: false,
             cmd_tap_switch: false,
+            ctrl_space_switch: true,
             auto_dict_update: true,
             use_full_field_context: true,
             use_accessibility_context: false,
@@ -252,6 +255,7 @@ mod tests {
         let mut cfg = EngineConfig::default();
         assert!(cfg.apply_json(legacy_json));
         assert!(!cfg.autosuggest_enabled);
+        assert!(cfg.ctrl_space_switch);
         assert!(cfg.is_bundle_autosuggest_denied("com.microsoft.VSCode"));
         assert!(cfg.is_bundle_autosuggest_denied("com.jetbrains.intellij"));
         assert!(cfg.is_bundle_autosuggest_denied("com.jetbrains.CLion"));
@@ -299,5 +303,7 @@ mod tests {
         assert_eq!(cfg, snapshot);
         assert!(!cfg.apply_json(r#"{"live_conversion":"bad"}"#));
         assert_eq!(cfg, snapshot);
+        assert!(cfg.apply_json(r#"{"ctrl_space_switch":false}"#));
+        assert!(!cfg.ctrl_space_switch);
     }
 }

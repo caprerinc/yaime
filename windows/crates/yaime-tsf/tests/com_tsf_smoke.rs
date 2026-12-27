@@ -25,10 +25,15 @@ use windows::Win32::UI::WindowsAndMessaging::{
     RegisterClassExW, SendMessageW, TranslateMessage, MSG, PM_REMOVE, WINDOW_EX_STYLE,
     WINDOW_STYLE, WM_CHAR, WM_KEYDOWN, WNDCLASSEXW, WS_CHILD, WS_OVERLAPPEDWINDOW,
 };
-use yaime_tsf::{CLSID_YAIME_TIP_BYTES, GUID_YAIME_PROFILE_BYTES};
+use yaime_tsf::{
+    CLSID_YAIME_TIP_BYTES, GUID_YAIME_PRESERVED_ALT_GRAVE_BYTES,
+    GUID_YAIME_PRESERVED_CTRL_SPACE_BYTES, GUID_YAIME_PROFILE_BYTES,
+};
 
 const CLSID_YAIME_TIP: GUID = GUID::from_u128(CLSID_YAIME_TIP_BYTES);
 const GUID_YAIME_PROFILE: GUID = GUID::from_u128(GUID_YAIME_PROFILE_BYTES);
+const GUID_PRESERVED_ALT_GRAVE: GUID = GUID::from_u128(GUID_YAIME_PRESERVED_ALT_GRAVE_BYTES);
+const GUID_PRESERVED_CTRL_SPACE: GUID = GUID::from_u128(GUID_YAIME_PRESERVED_CTRL_SPACE_BYTES);
 const LANGID_JA: u16 = 0x0411;
 const POISON_PTR: usize = 0xDEAD_BEEF_DEAD_BEEF;
 
@@ -304,6 +309,47 @@ fn test_real_tsf_lifecycle_keys_and_compartment_reentrancy() {
             {
                 let _ = unsafe { comp.SetValue(tid, &windows::core::VARIANT::from(0i32)) };
                 let _ = unsafe { comp.SetValue(tid, &windows::core::VARIANT::from(1i32)) };
+
+                // Exercise real OnPreservedKey handling for Alt+` and Ctrl+Space.
+                assert_eq!(
+                    unsafe { key_sink.OnPreservedKey(&ctx, std::ptr::null()) }
+                        .expect("OnPreservedKey(null) failed"),
+                    FALSE
+                );
+                let unknown_guid = GUID::from_u128(0x22222222_3333_4444_5555_666666666666);
+                assert_eq!(
+                    unsafe { key_sink.OnPreservedKey(&ctx, &unknown_guid) }
+                        .expect("OnPreservedKey(unknown) failed"),
+                    FALSE
+                );
+
+                for (label, guid) in [
+                    ("Alt+`", GUID_PRESERVED_ALT_GRAVE),
+                    ("Ctrl+Space", GUID_PRESERVED_CTRL_SPACE),
+                ] {
+                    assert_eq!(
+                        unsafe { key_sink.OnPreservedKey(&ctx, &guid) }
+                            .unwrap_or_else(|e| panic!("OnPreservedKey({label} off) failed: {e}")),
+                        TRUE
+                    );
+                    let val_off = unsafe { comp.GetValue() }.expect("GetValue(off) failed");
+                    assert_eq!(
+                        i32::try_from(&val_off).unwrap_or(-1),
+                        0,
+                        "{label} first press should switch OPENCLOSE to 0 (direct English)"
+                    );
+                    assert_eq!(
+                        unsafe { key_sink.OnPreservedKey(&ctx, &guid) }
+                            .unwrap_or_else(|e| panic!("OnPreservedKey({label} on) failed: {e}")),
+                        TRUE
+                    );
+                    let val_on = unsafe { comp.GetValue() }.expect("GetValue(on) failed");
+                    assert_eq!(
+                        i32::try_from(&val_on).unwrap_or(-1),
+                        1,
+                        "{label} second press should switch OPENCLOSE back to 1 (auto Japanese)"
+                    );
+                }
             }
         }
 

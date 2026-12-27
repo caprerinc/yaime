@@ -26,6 +26,7 @@ Download `YAIME-*-x64-setup.exe` or `YAIME-*-x64-portable.zip` from [GitHub Rele
 
 - Windows builds are currently **preview releases prior to OSS code signing** (SmartScreen may show an unknown publisher warning; choose *More info → Run anyway*).
 - CI verifies COM/TSF smoke tests, silent install, locked `/UPDATE`, and uninstall on `windows-latest`.
+- Switch between Auto (Japanese/English) and Direct English using **`Alt+\``** (US keyboards), **`Ctrl+Space`** (configurable in Settings, enabled by default), or **`半角/全角`** (JIS keyboards), registered as TSF preserved keys so host apps do not swallow them.
 - Optional local neural conversion and context reranking (`converter_v2` GGUF) is supported in v0.7.0.
 
 ## Key Features

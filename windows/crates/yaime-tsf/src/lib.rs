@@ -12,6 +12,20 @@ pub const GUID_YAIME_ATTR_INPUT_BYTES: u128 = 0x8F4C2A10_7D3B_4B9E_9A12_3E5F8A0D
 pub const GUID_YAIME_ATTR_CONVERTED_BYTES: u128 = 0x8F4C2A10_7D3B_4B9E_9A12_3E5F8A0D0304;
 /// `{8F4C2A10-7D3B-4B9E-9A12-3E5F8A0D0305}`
 pub const GUID_YAIME_ATTR_TARGET_BYTES: u128 = 0x8F4C2A10_7D3B_4B9E_9A12_3E5F8A0D0305;
+/// `{8F4C2A10-7D3B-4B9E-9A12-3E5F8A0D0310}`
+pub const GUID_YAIME_PRESERVED_ALT_GRAVE_BYTES: u128 = 0x8F4C2A10_7D3B_4B9E_9A12_3E5F8A0D0310;
+/// `{8F4C2A10-7D3B-4B9E-9A12-3E5F8A0D0311}`
+pub const GUID_YAIME_PRESERVED_KANJI_BYTES: u128 = 0x8F4C2A10_7D3B_4B9E_9A12_3E5F8A0D0311;
+/// `{8F4C2A10-7D3B-4B9E-9A12-3E5F8A0D0312}`
+pub const GUID_YAIME_PRESERVED_OEM_AUTO_BYTES: u128 = 0x8F4C2A10_7D3B_4B9E_9A12_3E5F8A0D0312;
+/// `{8F4C2A10-7D3B-4B9E-9A12-3E5F8A0D0313}`
+pub const GUID_YAIME_PRESERVED_OEM_ENLW_BYTES: u128 = 0x8F4C2A10_7D3B_4B9E_9A12_3E5F8A0D0313;
+/// `{8F4C2A10-7D3B-4B9E-9A12-3E5F8A0D0314}`
+pub const GUID_YAIME_PRESERVED_IME_ON_BYTES: u128 = 0x8F4C2A10_7D3B_4B9E_9A12_3E5F8A0D0314;
+/// `{8F4C2A10-7D3B-4B9E-9A12-3E5F8A0D0315}`
+pub const GUID_YAIME_PRESERVED_IME_OFF_BYTES: u128 = 0x8F4C2A10_7D3B_4B9E_9A12_3E5F8A0D0315;
+/// `{8F4C2A10-7D3B-4B9E-9A12-3E5F8A0D0316}`
+pub const GUID_YAIME_PRESERVED_CTRL_SPACE_BYTES: u128 = 0x8F4C2A10_7D3B_4B9E_9A12_3E5F8A0D0316;
 
 #[cfg(any(windows, test))]
 const DEFAULT_WINDOWS_CODE_SAFE_EXES: &[&str] = &[
@@ -126,7 +140,11 @@ mod tsf_win {
     use super::{is_autosuggest_denied_exe, is_code_safe_exe};
     use super::{
         CLSID_YAIME_TIP_BYTES, GUID_YAIME_ATTR_CONVERTED_BYTES, GUID_YAIME_ATTR_INPUT_BYTES,
-        GUID_YAIME_ATTR_TARGET_BYTES, GUID_YAIME_PROFILE_BYTES,
+        GUID_YAIME_ATTR_TARGET_BYTES, GUID_YAIME_PRESERVED_ALT_GRAVE_BYTES,
+        GUID_YAIME_PRESERVED_CTRL_SPACE_BYTES, GUID_YAIME_PRESERVED_IME_OFF_BYTES,
+        GUID_YAIME_PRESERVED_IME_ON_BYTES, GUID_YAIME_PRESERVED_KANJI_BYTES,
+        GUID_YAIME_PRESERVED_OEM_AUTO_BYTES, GUID_YAIME_PRESERVED_OEM_ENLW_BYTES,
+        GUID_YAIME_PROFILE_BYTES,
     };
     use std::ffi::c_void;
     use std::mem::ManuallyDrop;
@@ -181,7 +199,9 @@ mod tsf_win {
         TF_ATTR_TARGET_CONVERTED, TF_CONVERSIONMODE_ALPHANUMERIC, TF_CONVERSIONMODE_FULLSHAPE,
         TF_CONVERSIONMODE_NATIVE, TF_CONVERSIONMODE_ROMAN, TF_CT_NONE, TF_DA_COLOR,
         TF_DEFAULT_SELECTION, TF_DISPLAYATTRIBUTE, TF_ES_ASYNCDONTCARE, TF_ES_READWRITE, TF_ES_SYNC,
-        TF_IAS_QUERYONLY, TF_INVALID_COOKIE, TF_LS_DOT, TF_LS_SOLID, TF_SELECTION, TF_SELECTIONSTYLE,
+        TF_IAS_QUERYONLY, TF_INVALID_COOKIE, TF_LS_DOT, TF_LS_SOLID, TF_MOD_ALT,
+        TF_MOD_CONTROL, TF_MOD_IGNORE_ALL_MODIFIER, TF_PRESERVEDKEY, TF_SELECTION,
+        TF_SELECTIONSTYLE,
     };
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DestroyWindow, GetCursorPos, GetForegroundWindow,
@@ -192,7 +212,10 @@ mod tsf_win {
     use yaime_core::{
         EngineResponse, GhostSuggestion, IdleRerankJob, SurroundingContext, YaimeSession,
     };
-    use yaime_win_kit::keymap::{modifiers_from_flags, normalize_win32_vk, sanitize_win32_chars};
+    use yaime_win_kit::keymap::{
+        modifiers_from_flags, normalize_win32_vk_with_config, sanitize_win32_chars, VK_IME_OFF,
+        VK_IME_ON, VK_KANJI, VK_OEM_3, VK_OEM_AUTO, VK_OEM_ENLW, VK_SPACE,
+    };
     use yaime_win_kit::{WinEngineHost, WinPaths};
 
     const CLSID_YAIME_TIP: GUID = GUID::from_u128(CLSID_YAIME_TIP_BYTES);
@@ -200,6 +223,159 @@ mod tsf_win {
     const GUID_YAIME_ATTR_INPUT: GUID = GUID::from_u128(GUID_YAIME_ATTR_INPUT_BYTES);
     const GUID_YAIME_ATTR_CONVERTED: GUID = GUID::from_u128(GUID_YAIME_ATTR_CONVERTED_BYTES);
     const GUID_YAIME_ATTR_TARGET: GUID = GUID::from_u128(GUID_YAIME_ATTR_TARGET_BYTES);
+    const GUID_PRESERVED_ALT_GRAVE: GUID = GUID::from_u128(GUID_YAIME_PRESERVED_ALT_GRAVE_BYTES);
+    const GUID_PRESERVED_KANJI: GUID = GUID::from_u128(GUID_YAIME_PRESERVED_KANJI_BYTES);
+    const GUID_PRESERVED_OEM_AUTO: GUID = GUID::from_u128(GUID_YAIME_PRESERVED_OEM_AUTO_BYTES);
+    const GUID_PRESERVED_OEM_ENLW: GUID = GUID::from_u128(GUID_YAIME_PRESERVED_OEM_ENLW_BYTES);
+    const GUID_PRESERVED_IME_ON: GUID = GUID::from_u128(GUID_YAIME_PRESERVED_IME_ON_BYTES);
+    const GUID_PRESERVED_IME_OFF: GUID = GUID::from_u128(GUID_YAIME_PRESERVED_IME_OFF_BYTES);
+    const GUID_PRESERVED_CTRL_SPACE: GUID = GUID::from_u128(GUID_YAIME_PRESERVED_CTRL_SPACE_BYTES);
+
+    struct PreservedKeyDef {
+        guid: GUID,
+        key: TF_PRESERVEDKEY,
+        desc: &'static str,
+    }
+
+    const ALWAYS_PRESERVED_KEYS: &[PreservedKeyDef] = &[
+        PreservedKeyDef {
+            guid: GUID_PRESERVED_ALT_GRAVE,
+            key: TF_PRESERVEDKEY {
+                uVKey: VK_OEM_3 as u32,
+                uModifiers: TF_MOD_ALT,
+            },
+            desc: "YAIME: IME ON/OFF (Alt+`)",
+        },
+        PreservedKeyDef {
+            guid: GUID_PRESERVED_KANJI,
+            key: TF_PRESERVEDKEY {
+                uVKey: VK_KANJI as u32,
+                uModifiers: TF_MOD_IGNORE_ALL_MODIFIER,
+            },
+            desc: "YAIME: IME ON/OFF (Kanji)",
+        },
+        PreservedKeyDef {
+            guid: GUID_PRESERVED_OEM_AUTO,
+            key: TF_PRESERVEDKEY {
+                uVKey: VK_OEM_AUTO as u32,
+                uModifiers: TF_MOD_IGNORE_ALL_MODIFIER,
+            },
+            desc: "YAIME: IME ON/OFF (Hankaku)",
+        },
+        PreservedKeyDef {
+            guid: GUID_PRESERVED_OEM_ENLW,
+            key: TF_PRESERVEDKEY {
+                uVKey: VK_OEM_ENLW as u32,
+                uModifiers: TF_MOD_IGNORE_ALL_MODIFIER,
+            },
+            desc: "YAIME: IME ON/OFF (Zenkaku)",
+        },
+        PreservedKeyDef {
+            guid: GUID_PRESERVED_IME_ON,
+            key: TF_PRESERVEDKEY {
+                uVKey: VK_IME_ON as u32,
+                uModifiers: 0,
+            },
+            desc: "YAIME: IME ON",
+        },
+        PreservedKeyDef {
+            guid: GUID_PRESERVED_IME_OFF,
+            key: TF_PRESERVEDKEY {
+                uVKey: VK_IME_OFF as u32,
+                uModifiers: 0,
+            },
+            desc: "YAIME: IME OFF",
+        },
+    ];
+
+    const CTRL_SPACE_PRESERVED_KEY: PreservedKeyDef = PreservedKeyDef {
+        guid: GUID_PRESERVED_CTRL_SPACE,
+        key: TF_PRESERVEDKEY {
+            uVKey: VK_SPACE as u32,
+            uModifiers: TF_MOD_CONTROL,
+        },
+        desc: "YAIME: IME ON/OFF (Ctrl+Space)",
+    };
+
+    fn sync_ctrl_space_preserved_key(state: &Arc<Mutex<ServiceInner>>) {
+        let (tm_opt, tid, want, currently_preserved) = {
+            let Ok(st) = state.lock() else {
+                return;
+            };
+            (
+                st.thread_mgr.clone(),
+                st.client_id,
+                st.host.engine.get_config().ctrl_space_switch,
+                st.ctrl_space_preserved,
+            )
+        };
+        if want == currently_preserved {
+            return;
+        }
+        let Some(tm) = tm_opt else {
+            return;
+        };
+        let Ok(key_mgr) = tm.cast::<ITfKeystrokeMgr>() else {
+            return;
+        };
+        if want {
+            let desc_u16: Vec<u16> = CTRL_SPACE_PRESERVED_KEY.desc.encode_utf16().collect();
+            let res = unsafe {
+                key_mgr.PreserveKey(
+                    tid,
+                    &CTRL_SPACE_PRESERVED_KEY.guid,
+                    &CTRL_SPACE_PRESERVED_KEY.key,
+                    &desc_u16,
+                )
+            };
+            if res.is_ok() {
+                if let Ok(mut st) = state.lock() {
+                    st.ctrl_space_preserved = true;
+                }
+            }
+        } else {
+            unsafe {
+                let _ = key_mgr.UnpreserveKey(
+                    &CTRL_SPACE_PRESERVED_KEY.guid,
+                    &CTRL_SPACE_PRESERVED_KEY.key,
+                );
+            }
+            if let Ok(mut st) = state.lock() {
+                st.ctrl_space_preserved = false;
+            }
+        }
+    }
+
+    fn sync_windows_ime_compartments(
+        tm: &ITfThreadMgr,
+        tid: u32,
+        direct_en: bool,
+        flag: &AtomicBool,
+    ) {
+        let _guard = BoolGuard::enter(flag);
+        if let Ok(mgr) = tm.cast::<ITfCompartmentMgr>() {
+            if let Ok(c) = unsafe { mgr.GetCompartment(&GUID_COMPARTMENT_KEYBOARD_OPENCLOSE) } {
+                let _ = unsafe {
+                    c.SetValue(
+                        tid,
+                        &windows_core::VARIANT::from(if direct_en { 0i32 } else { 1i32 }),
+                    )
+                };
+            }
+            if let Ok(c) =
+                unsafe { mgr.GetCompartment(&GUID_COMPARTMENT_KEYBOARD_INPUTMODE_CONVERSION) }
+            {
+                let conv = if direct_en {
+                    TF_CONVERSIONMODE_ALPHANUMERIC as i32
+                } else {
+                    (TF_CONVERSIONMODE_NATIVE
+                        | TF_CONVERSIONMODE_FULLSHAPE
+                        | TF_CONVERSIONMODE_ROMAN) as i32
+                };
+                let _ = unsafe { c.SetValue(tid, &windows_core::VARIANT::from(conv)) };
+            }
+        }
+    }
 
     const LANGID_JA: u16 = 0x0411;
 
@@ -845,6 +1021,7 @@ mod tsf_win {
         thread_mgr_cookie: u32,
         openclose_cookie: u32,
         convmode_cookie: u32,
+        ctrl_space_preserved: bool,
         in_compartment_update: Arc<AtomicBool>,
         secure_context_raw: usize,
         attr_input_atom: u32,
@@ -877,6 +1054,7 @@ mod tsf_win {
                 thread_mgr_cookie: TF_INVALID_COOKIE,
                 openclose_cookie: TF_INVALID_COOKIE,
                 convmode_cookie: TF_INVALID_COOKIE,
+                ctrl_space_preserved: false,
                 in_compartment_update,
                 secure_context_raw: 0,
                 attr_input_atom: 0,
@@ -1045,7 +1223,14 @@ mod tsf_win {
                 unsafe {
                     let _ = key_mgr.AdviseKeyEventSink(tid, &sink, true);
                 }
+                for def in ALWAYS_PRESERVED_KEYS {
+                    let desc_u16: Vec<u16> = def.desc.encode_utf16().collect();
+                    unsafe {
+                        let _ = key_mgr.PreserveKey(tid, &def.guid, &def.key, &desc_u16);
+                    }
+                }
             }
+            sync_ctrl_space_preserved_key(&self.state);
 
             if let Ok(comp_mgr) = tm.cast::<ITfCompartmentMgr>() {
                 if let Ok(comp) = unsafe { comp_mgr.GetCompartment(&GUID_COMPARTMENT_KEYBOARD_OPENCLOSE) } {
@@ -1103,7 +1288,7 @@ mod tsf_win {
 
         fn Deactivate(&self) -> windows_core::Result<()> {
             guard_com_result("Deactivate", S_OK, || {
-                let (tm_opt, tid, tm_cookie, oc_cookie, cm_cookie) = {
+                let (tm_opt, tid, tm_cookie, oc_cookie, cm_cookie, was_ctrl_space_preserved) = {
                     let Ok(mut st) = self.state.lock() else {
                         return Ok(());
                     };
@@ -1118,6 +1303,7 @@ mod tsf_win {
                         std::mem::replace(&mut st.thread_mgr_cookie, TF_INVALID_COOKIE),
                         std::mem::replace(&mut st.openclose_cookie, TF_INVALID_COOKIE),
                         std::mem::replace(&mut st.convmode_cookie, TF_INVALID_COOKIE),
+                        std::mem::replace(&mut st.ctrl_space_preserved, false),
                     )
                 };
                 self.timer_window.cancel_all_timers();
@@ -1126,6 +1312,19 @@ mod tsf_win {
 
                 if let Some(tm) = tm_opt {
                     if let Ok(key_mgr) = tm.cast::<ITfKeystrokeMgr>() {
+                        for def in ALWAYS_PRESERVED_KEYS {
+                            unsafe {
+                                let _ = key_mgr.UnpreserveKey(&def.guid, &def.key);
+                            }
+                        }
+                        if was_ctrl_space_preserved {
+                            unsafe {
+                                let _ = key_mgr.UnpreserveKey(
+                                    &CTRL_SPACE_PRESERVED_KEY.guid,
+                                    &CTRL_SPACE_PRESERVED_KEY.key,
+                                );
+                            }
+                        }
                         unsafe {
                             let _ = key_mgr.UnadviseKeyEventSink(tid);
                         }
@@ -1243,10 +1442,14 @@ mod tsf_win {
         }
     }
 
-    fn translate_vk_and_chars(wparam: WPARAM, lparam: LPARAM) -> (u16, String, u32) {
+    fn translate_vk_and_chars(
+        wparam: WPARAM,
+        lparam: LPARAM,
+        ctrl_space_switch: bool,
+    ) -> (u16, String, u32) {
         let raw_vk = (wparam.0 & 0xFFFF) as u16;
         let mods = win32_modifiers();
-        let (vk, norm_mods) = normalize_win32_vk(raw_vk, mods);
+        let (vk, norm_mods) = normalize_win32_vk_with_config(raw_vk, mods, ctrl_space_switch);
         let mut kb_state = [0u8; 256];
         let mut chars = String::new();
         if unsafe { GetKeyboardState(&mut kb_state) }.is_ok() {
@@ -1282,6 +1485,7 @@ mod tsf_win {
                         Arc::clone(&st.host)
                     };
                     host.sync_if_needed();
+                    sync_ctrl_space_preserved_key(&self.state);
                     sync_app_policies_unlocked(&self.state, false);
                 }
                 Ok(())
@@ -1295,10 +1499,11 @@ mod tsf_win {
             lparam: LPARAM,
         ) -> windows_core::Result<BOOL> {
             let eaten = catch_unwind(AssertUnwindSafe(|| {
-                let (vk, chars, mods) = translate_vk_and_chars(wparam, lparam);
                 let Ok(st) = self.state.lock() else {
                     return false;
                 };
+                let ctrl_space_switch = st.host.engine.get_config().ctrl_space_switch;
+                let (vk, chars, mods) = translate_vk_and_chars(wparam, lparam, ctrl_space_switch);
                 if let Some(ctx) = pic {
                     if st.secure_context_raw == ctx.as_raw() as usize {
                         return false;
@@ -1332,7 +1537,6 @@ mod tsf_win {
                 let Some(ctx) = pic else {
                     return false;
                 };
-                let (vk, chars, mods) = translate_vk_and_chars(wparam, lparam);
                 let is_repeat = (lparam.0 & (1isize << 30)) != 0;
                 let host = {
                     let Ok(st) = self.state.lock() else {
@@ -1341,6 +1545,9 @@ mod tsf_win {
                     Arc::clone(&st.host)
                 };
                 host.sync_if_needed();
+                sync_ctrl_space_preserved_key(&self.state);
+                let ctrl_space_switch = host.engine.get_config().ctrl_space_switch;
+                let (vk, chars, mods) = translate_vk_and_chars(wparam, lparam, ctrl_space_switch);
                 let client_id = {
                     let Ok(mut st) = self.state.lock() else {
                         return false;
@@ -1386,10 +1593,118 @@ mod tsf_win {
 
         fn OnPreservedKey(
             &self,
-            _pic: Option<&ITfContext>,
-            _rguid: *const GUID,
+            pic: Option<&ITfContext>,
+            rguid: *const GUID,
         ) -> windows_core::Result<BOOL> {
-            Ok(FALSE)
+            let eaten = catch_unwind(AssertUnwindSafe(|| {
+                if rguid.is_null() {
+                    return false;
+                }
+                let host = {
+                    let Ok(st) = self.state.lock() else {
+                        return false;
+                    };
+                    Arc::clone(&st.host)
+                };
+                host.sync_if_needed();
+                sync_ctrl_space_preserved_key(&self.state);
+                let guid = unsafe { *rguid };
+                let action_vk = if guid == GUID_PRESERVED_ALT_GRAVE
+                    || guid == GUID_PRESERVED_KANJI
+                    || guid == GUID_PRESERVED_OEM_AUTO
+                    || guid == GUID_PRESERVED_OEM_ENLW
+                {
+                    VK_KANJI
+                } else if guid == GUID_PRESERVED_CTRL_SPACE {
+                    if !host.engine.get_config().ctrl_space_switch {
+                        return false;
+                    }
+                    VK_KANJI
+                } else if guid == GUID_PRESERVED_IME_ON {
+                    VK_IME_ON
+                } else if guid == GUID_PRESERVED_IME_OFF {
+                    VK_IME_OFF
+                } else {
+                    return false;
+                };
+
+                let (ctx_opt, client_id, secure_raw) = {
+                    let Ok(st) = self.state.lock() else {
+                        return false;
+                    };
+                    let c = pic.cloned().or_else(|| st.active_context.clone());
+                    (c, st.client_id, st.secure_context_raw)
+                };
+
+                let mut consumed_via_session = false;
+                let mut blocked_secure = false;
+                if let Some(ref ctx) = ctx_opt {
+                    let ctx_raw = ctx.as_raw() as usize;
+                    if secure_raw == ctx_raw {
+                        blocked_secure = true;
+                    } else {
+                        let consumed = Arc::new(AtomicU32::new(0));
+                        let edit_session: ITfEditSession = KeyEditSession {
+                            state: Arc::clone(&self.state),
+                            candidate_window: Arc::clone(&self.candidate_window),
+                            timer_window: Arc::clone(&self.timer_window),
+                            context: ctx.clone(),
+                            vk: action_vk,
+                            chars: String::new(),
+                            mods: 0,
+                            is_repeat: false,
+                            consumed: Arc::clone(&consumed),
+                        }
+                        .into();
+                        let _ = unsafe {
+                            ctx.RequestEditSession(
+                                client_id,
+                                &edit_session,
+                                TF_ES_SYNC | TF_ES_READWRITE,
+                            )
+                        };
+                        consumed_via_session = consumed.load(Ordering::Acquire) != 0;
+                        if !consumed_via_session {
+                            if let Ok(st) = self.state.lock() {
+                                blocked_secure = st.secure_context_raw == ctx_raw;
+                            }
+                        }
+                    }
+                }
+
+                if !consumed_via_session && !blocked_secure {
+                    let sync_info = {
+                        let Ok(mut st) = self.state.lock() else {
+                            return true;
+                        };
+                        let _ = st.session.process_win32_key(
+                            action_vk,
+                            "",
+                            0,
+                            SurroundingContext::default(),
+                        );
+                        let direct_en = st.session.is_direct_english();
+                        st.thread_mgr
+                            .clone()
+                            .map(|tm| (tm, st.client_id, direct_en))
+                    };
+                    self.candidate_window.hide();
+                    if let Some((tm, tid, direct_en)) = sync_info {
+                        sync_windows_ime_compartments(
+                            &tm,
+                            tid,
+                            direct_en,
+                            &self.in_compartment_update,
+                        );
+                    }
+                }
+                true
+            }))
+            .unwrap_or_else(|err| {
+                log_tsf_panic("OnPreservedKey", &err);
+                false
+            });
+            Ok(if eaten { TRUE } else { FALSE })
         }
     }
 
@@ -2099,31 +2414,7 @@ mod tsf_win {
 
         // Sync Windows taskbar input indicator compartment on language toggle
         if let Some((tm, tid, direct_en, flag)) = comp_sync {
-            let _guard = BoolGuard::enter(&flag);
-            if let Ok(mgr) = tm.cast::<ITfCompartmentMgr>() {
-                if let Ok(c) =
-                    unsafe { mgr.GetCompartment(&GUID_COMPARTMENT_KEYBOARD_OPENCLOSE) }
-                {
-                    let _ = unsafe {
-                        c.SetValue(
-                            tid,
-                            &windows_core::VARIANT::from(if direct_en { 0i32 } else { 1i32 }),
-                        )
-                    };
-                }
-                if let Ok(c) =
-                    unsafe { mgr.GetCompartment(&GUID_COMPARTMENT_KEYBOARD_INPUTMODE_CONVERSION) }
-                {
-                    let conv = if direct_en {
-                        TF_CONVERSIONMODE_ALPHANUMERIC as i32
-                    } else {
-                        (TF_CONVERSIONMODE_NATIVE
-                            | TF_CONVERSIONMODE_FULLSHAPE
-                            | TF_CONVERSIONMODE_ROMAN) as i32
-                    };
-                    let _ = unsafe { c.SetValue(tid, &windows_core::VARIANT::from(conv)) };
-                }
-            }
+            sync_windows_ime_compartments(&tm, tid, direct_en, &flag);
         }
 
         Ok(())

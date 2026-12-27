@@ -17,7 +17,10 @@ pub use store::{ActiveDictCacheState, WinEngineHost};
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::keymap::{modifiers_from_flags, normalize_win32_vk, sanitize_win32_chars, VK_KANJI, VK_OEM_3};
+    use crate::keymap::{
+        modifiers_from_flags, normalize_win32_vk, normalize_win32_vk_with_config,
+        sanitize_win32_chars, VK_KANJI, VK_OEM_3, VK_SPACE,
+    };
     use crate::ota::sha256_hex;
     use base64::engine::general_purpose::STANDARD as BASE64;
     use base64::Engine as _;
@@ -28,7 +31,7 @@ mod tests {
     use std::fs;
     use std::io::Write;
     use std::time::{SystemTime, UNIX_EPOCH};
-    use yaime_core::{MOD_OPTION, MOD_SHIFT};
+    use yaime_core::{MOD_CONTROL, MOD_OPTION, MOD_SHIFT};
 
     struct MockFetcher {
         routes: HashMap<String, HttpResponse>,
@@ -86,6 +89,20 @@ mod tests {
 
         assert_eq!(sanitize_win32_chars("a", 0x41, 0), "a");
         assert_eq!(sanitize_win32_chars(" ", 0x20, 0), "");
+
+        let ctrl_only = modifiers_from_flags(false, true, false, false);
+        let ctrl_shift = modifiers_from_flags(true, true, false, false);
+        assert_eq!(normalize_win32_vk_with_config(VK_SPACE, ctrl_only, true), (VK_KANJI, 0));
+        assert_eq!(
+            normalize_win32_vk_with_config(VK_SPACE, ctrl_only, false),
+            (VK_SPACE, MOD_CONTROL)
+        );
+        assert_eq!(
+            normalize_win32_vk_with_config(VK_SPACE, ctrl_shift, true),
+            (VK_SPACE, MOD_CONTROL | MOD_SHIFT)
+        );
+        assert_eq!(normalize_win32_vk_with_config(VK_OEM_3, mods, true), (VK_KANJI, 0));
+        assert_eq!(normalize_win32_vk_with_config(VK_OEM_3, mods, false), (VK_KANJI, 0));
     }
 
     #[test]

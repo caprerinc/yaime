@@ -101,6 +101,7 @@ mod app {
     const IDC_COMBO_SPACING: usize = 2115;
     const IDC_CHK_CODE_SAFE_ASCII: usize = 2116;
     const IDC_CHK_AUTOSUGGEST: usize = 2117;
+    const IDC_CHK_CTRL_SPACE: usize = 2118;
 
     const IDC_LBL_PROF_HDR: usize = 2501;
     const IDC_CHK_PROF_ENABLED: usize = 2502;
@@ -451,8 +452,9 @@ mod app {
             SendMessageW(combo, CB_ADDSTRING, WPARAM(0), LPARAM(w.as_ptr() as isize));
         }
         let c_auto = add_ctrl(hwnd, "BUTTON", "Windows サインイン時にトレイ常駐を自動起動", BS_AUTOCHECKBOX as u32 | WS_TABSTOP.0, 0, 28, 334, 596, 22, IDC_CHK_AUTOSTART, ui_font);
-        let btn_save = add_ctrl(hwnd, "BUTTON", "設定を保存してIMEへ反映", BS_PUSHBUTTON as u32 | WS_TABSTOP.0, 0, 28, 370, 220, 32, IDC_BTN_SAVE_CFG, bold_font);
-        let lbl_cfg_st = add_ctrl(hwnd, "STATIC", "", 0, 0, 260, 377, 364, 22, IDC_LBL_CFG_STATUS, ui_font);
+        let c_ctrl_space = add_ctrl(hwnd, "BUTTON", "Ctrl + Space で直接英数 / 自動を切り替える（英字キーボード向け・Alt+` は常時有効）", BS_AUTOCHECKBOX as u32 | WS_TABSTOP.0, 0, 28, 360, 596, 22, IDC_CHK_CTRL_SPACE, ui_font);
+        let btn_save = add_ctrl(hwnd, "BUTTON", "設定を保存してIMEへ反映", BS_PUSHBUTTON as u32 | WS_TABSTOP.0, 0, 28, 394, 220, 32, IDC_BTN_SAVE_CFG, bold_font);
+        let lbl_cfg_st = add_ctrl(hwnd, "STATIC", "", 0, 0, 260, 401, 364, 22, IDC_LBL_CFG_STATUS, ui_font);
 
         // Tab 1: Structured Profile & Community Packs
         let lbl_prof = add_ctrl(hwnd, "STATIC", "構造化プロフィール最適化（端末内 profile.json・最大 3 職種）:", 0, 0, 28, 46, 596, 20, IDC_LBL_PROF_HDR, bold_font);
@@ -522,7 +524,7 @@ mod app {
             let mut g = APP.get().unwrap().lock().unwrap();
             g.main_hwnd = hwnd.0 as isize;
             g.tab_hwnd = tab.0 as isize;
-            g.tab0 = [c_live, c_en, c_agent, c_code_safe_ascii, c_typo, c_badge, c_autosuggest, lbl_sp, combo_sp, c_rr, lbl_st, combo, c_auto, btn_save, lbl_cfg_st].iter().map(|h| h.0 as isize).collect();
+            g.tab0 = [c_live, c_en, c_agent, c_code_safe_ascii, c_typo, c_badge, c_autosuggest, lbl_sp, combo_sp, c_rr, lbl_st, combo, c_auto, c_ctrl_space, btn_save, lbl_cfg_st].iter().map(|h| h.0 as isize).collect();
             let mut t1 = vec![lbl_prof.0 as isize, c_prof_en.0 as isize];
             t1.extend(role_hwnds.iter().map(|h| h.0 as isize));
             t1.extend([lbl_kw, ed_kw, lbl_avoid, ed_avoid, btn_prof_save, lbl_prof_st, c_packs_en, packs_list, btn_pack_toggle, btn_pack_purge].iter().map(|h| h.0 as isize));
@@ -615,6 +617,7 @@ mod app {
             SendMessageW(combo, CB_SETCURSEL, WPARAM(style_idx), LPARAM(0));
         }
         set_checked(hwnd, IDC_CHK_AUTOSTART, is_autostart_enabled());
+        set_checked(hwnd, IDC_CHK_CTRL_SPACE, cfg.ctrl_space_switch);
         populate_profile_and_packs(hwnd);
         populate_user_dict(hwnd);
         populate_learning(hwnd);
@@ -928,6 +931,7 @@ mod app {
             cfg.space_around_digits = space_around_digits;
             cfg.neural_reranker_enabled = is_checked(hwnd, IDC_CHK_RERANKER);
             cfg.reranker_style = STYLE_KEYS[style_idx].to_string();
+            cfg.ctrl_space_switch = is_checked(hwnd, IDC_CHK_CTRL_SPACE);
             if let Ok(json) = serde_json::to_string(&cfg) {
                 let _ = g.host.engine.update_config_json(&json);
             }

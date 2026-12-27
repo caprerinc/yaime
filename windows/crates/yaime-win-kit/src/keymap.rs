@@ -12,6 +12,7 @@ pub const VK_KANJI: u16 = 0x19;
 pub const VK_IME_OFF: u16 = 0x1A;
 pub const VK_CONVERT: u16 = 0x1C;
 pub const VK_NONCONVERT: u16 = 0x1D;
+pub const VK_SPACE: u16 = 0x20;
 pub const VK_LWIN: u16 = 0x5B;
 pub const VK_RWIN: u16 = 0x5C;
 pub const VK_OEM_3: u16 = 0xC0;
@@ -24,9 +25,24 @@ pub const VK_OEM_ENLW: u16 = 0xF4;
 /// Normalizes Win32 virtual keys and modifier masks before passing to `yaime_core::YaimeSession`.
 /// Maps US keyboard `Alt+\`` (`Alt+~`) to `VK_KANJI` (`0x19` = language toggle), matching Microsoft IME.
 pub fn normalize_win32_vk(vk: u16, modifiers: u32) -> (u16, u32) {
+    normalize_win32_vk_with_config(vk, modifiers, false)
+}
+
+/// Normalizes Win32 virtual keys with optional bare `Ctrl+Space` language toggle support.
+/// `Ctrl+Shift+Space` and `Ctrl+Alt+Space` are left untouched so IDE parameter hints are preserved.
+pub fn normalize_win32_vk_with_config(
+    vk: u16,
+    modifiers: u32,
+    ctrl_space_switch: bool,
+) -> (u16, u32) {
     let alt_only = (modifiers & MOD_OPTION) != 0 && (modifiers & (MOD_CONTROL | MOD_COMMAND)) == 0;
     if vk == VK_OEM_3 && alt_only {
         return (VK_KANJI, modifiers & !MOD_OPTION);
+    }
+    let ctrl_only = (modifiers & MOD_CONTROL) != 0
+        && (modifiers & (MOD_OPTION | MOD_COMMAND | MOD_SHIFT)) == 0;
+    if ctrl_space_switch && vk == VK_SPACE && ctrl_only {
+        return (VK_KANJI, 0);
     }
     if matches!(vk, VK_KANJI | VK_OEM_AUTO | VK_OEM_ENLW | VK_KANA) {
         return (VK_KANJI, modifiers & !MOD_OPTION);
