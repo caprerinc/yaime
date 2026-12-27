@@ -16,7 +16,7 @@ yaime-dict = { path = "../../../crates/yaime-dict" }
 yaime-win-kit = { path = "../yaime-win-kit" }
 
 [target.'cfg(target_os = "windows")'.dependencies]
-windows-core = "0.58"
+windows-core = "0.101"
 windows = { version = "0.58", features = [
     "implement",
     "Win32_Foundation",
